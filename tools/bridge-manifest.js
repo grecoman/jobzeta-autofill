@@ -1,0 +1,7 @@
+// Writes the bridge's hosts and content-script entry into manifest.json (run after editing the lists here).
+const fs = require("fs"), path = require("path"); const file = path.join(__dirname, "..", "manifest.json"); const m = JSON.parse(fs.readFileSync(file, "utf8"));
+const hosts = ["*.oraclecloud.com", "*.successfactors.com", "*.successfactors.eu", "*.sapsf.com", "*.sapsf.eu", "recruiting.paylocity.com", "recruiting.ultipro.com", "recruiting2.ultipro.com", "recruiting.ultipro.ca", "*.rec.pro.ukg.net", "*.bamboohr.com", "*.recruitee.com", "*.jobvite.com", "*.breezy.hr", "*.eightfold.ai", "*.smartrecruiters.com", "*.teamtailor.com", "*.pinpointhq.com", "*.applytojob.com", "*.dayforcehcm.com", "workforcenow.adp.com", "myjobs.adp.com", "recruiting.adp.com"].map((h) => `https://${h}/*`);
+const vendor = ["oracle", "successfactors", "paylocity", "ukg", "bamboohr", "recruitee", "jobvite", "breezyhr", "eightfold", "smartrecruiters", "teamtailor"].map((a) => `vendor/autograph/adapters/${a}.js`);
+const base = m.content_scripts.find((c) => c.js.includes("adapters/lever.js")).js; const js = base.flatMap((f) => (f === "adapters/lever.js" ? [...vendor, "adapters/bridge.js"] : [f]));
+m.content_scripts = m.content_scripts.filter((c) => !c.js.includes("adapters/bridge.js")); m.content_scripts.push({ matches: hosts, all_frames: true, js, run_at: "document_idle" });
+m.host_permissions = [...new Set([...m.host_permissions, ...hosts])]; fs.writeFileSync(file, JSON.stringify(m, null, 2) + "\n"); console.log(`${hosts.length} hosts, ${js.length} scripts`);

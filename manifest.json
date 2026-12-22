@@ -1,0 +1,353 @@
+{
+  "manifest_version": 3,
+  "name": "Jobzeta Autofill",
+  "version": "0.1.4",
+  "minimum_chrome_version": "118",
+  "description": "Fills job application forms with your Jobzeta details and resume. You review every answer and submit.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "activeTab",
+    "scripting",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://*.myworkdayjobs.com/*",
+    "https://*.myworkday.com/*",
+    "https://*.myworkdaysite.com/*",
+    "https://boards.greenhouse.io/*",
+    "https://job-boards.greenhouse.io/*",
+    "https://boards.eu.greenhouse.io/*",
+    "https://job-boards.eu.greenhouse.io/*",
+    "https://jobs.ashbyhq.com/*",
+    "https://jobs.lever.co/*",
+    "https://jobs.eu.lever.co/*",
+    "https://jobs.gem.com/*",
+    "https://*.icims.com/*",
+    "https://ats.rippling.com/*",
+    "https://apply.workable.com/*",
+    "https://*.oraclecloud.com/*",
+    "https://*.successfactors.com/*",
+    "https://*.successfactors.eu/*",
+    "https://*.sapsf.com/*",
+    "https://*.sapsf.eu/*",
+    "https://recruiting.paylocity.com/*",
+    "https://recruiting.ultipro.com/*",
+    "https://recruiting2.ultipro.com/*",
+    "https://recruiting.ultipro.ca/*",
+    "https://*.rec.pro.ukg.net/*",
+    "https://*.bamboohr.com/*",
+    "https://*.recruitee.com/*",
+    "https://*.jobvite.com/*",
+    "https://*.breezy.hr/*",
+    "https://*.eightfold.ai/*",
+    "https://*.smartrecruiters.com/*",
+    "https://*.teamtailor.com/*",
+    "https://*.pinpointhq.com/*",
+    "https://*.applytojob.com/*",
+    "https://*.dayforcehcm.com/*",
+    "https://workforcenow.adp.com/*",
+    "https://myjobs.adp.com/*",
+    "https://recruiting.adp.com/*",
+    "https://jobzeta.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.myworkdayjobs.com/*",
+        "https://*.myworkday.com/*",
+        "https://*.myworkdaysite.com/*"
+      ],
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "adapters/workday.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://boards.greenhouse.io/*",
+        "https://job-boards.greenhouse.io/*",
+        "https://boards.eu.greenhouse.io/*",
+        "https://job-boards.eu.greenhouse.io/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "adapters/greenhouse.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://jobs.ashbyhq.com/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "adapters/ashby.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://ats.rippling.com/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "adapters/rippling.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://apply.workable.com/*"
+      ],
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "adapters/workable.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://jobs.lever.co/*",
+        "https://jobs.eu.lever.co/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "adapters/lever.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://jobs.gem.com/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "adapters/gem.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.icims.com/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "adapters/icims.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.oraclecloud.com/*",
+        "https://*.successfactors.com/*",
+        "https://*.successfactors.eu/*",
+        "https://*.sapsf.com/*",
+        "https://*.sapsf.eu/*",
+        "https://recruiting.paylocity.com/*",
+        "https://recruiting.ultipro.com/*",
+        "https://recruiting2.ultipro.com/*",
+        "https://recruiting.ultipro.ca/*",
+        "https://*.rec.pro.ukg.net/*",
+        "https://*.bamboohr.com/*",
+        "https://*.recruitee.com/*",
+        "https://*.jobvite.com/*",
+        "https://*.breezy.hr/*",
+        "https://*.eightfold.ai/*",
+        "https://*.smartrecruiters.com/*",
+        "https://*.teamtailor.com/*",
+        "https://*.pinpointhq.com/*",
+        "https://*.applytojob.com/*",
+        "https://*.dayforcehcm.com/*",
+        "https://workforcenow.adp.com/*",
+        "https://myjobs.adp.com/*",
+        "https://recruiting.adp.com/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "shared/core.js",
+        "shared/dom.js",
+        "shared/matching.js",
+        "shared/highlights.js",
+        "shared/controls.js",
+        "shared/ui.js",
+        "shared/donetoast.js",
+        "shared/answers.js",
+        "shared/profile.js",
+        "shared/learnrules.js",
+        "shared/prefmap.js",
+        "shared/learning.js",
+        "shared/job.js",
+        "shared/trackrules.js",
+        "shared/form.js",
+        "vendor/autograph/adapters/oracle.js",
+        "vendor/autograph/adapters/successfactors.js",
+        "vendor/autograph/adapters/paylocity.js",
+        "vendor/autograph/adapters/ukg.js",
+        "vendor/autograph/adapters/bamboohr.js",
+        "vendor/autograph/adapters/recruitee.js",
+        "vendor/autograph/adapters/jobvite.js",
+        "vendor/autograph/adapters/breezyhr.js",
+        "vendor/autograph/adapters/eightfold.js",
+        "vendor/autograph/adapters/smartrecruiters.js",
+        "vendor/autograph/adapters/teamtailor.js",
+        "adapters/bridge.js",
+        "shared/main.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "fill-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
+      "description": "Fill this page"
+    }
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "Jobzeta Autofill"
+  }
+}
