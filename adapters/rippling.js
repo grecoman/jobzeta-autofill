@@ -23,7 +23,7 @@
 (() => {
   const AAF = globalThis.AAF;
   if (!AAF.once("adapter:rippling")) return;
-  const { visible, click, key, typeInto, waitFor, sleep, dbg, norm } = AAF;
+  const { visible, click, key, typeInto, waitFor, sleep, dbg } = AAF;
   const text = (el) => (el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
   const FIELD = '[data-testid="field"]';
 
@@ -102,7 +102,6 @@
       if (!openMenu()) dbg(`${f.label.slice(0, 60)}: the Rippling dropdown didn't open; HTML: ${ctl.outerHTML.slice(0, 300)}`);
       return openMenu();
     },
-    // Long lists (school, location, ...): type into the search box, then wait for this search's own options.
     async search(f, term) {
       const box = searchBox(f);
       if (!box || box.value === term) return;
@@ -174,7 +173,6 @@
     return { title, location: loc, description: description.slice(0, 12000) };
   }
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => ({ role: text(document.querySelector("h1")).replace(/^application:\s*/i, "") });
 
   AAF.adapters.rippling = AAF.makeFormAdapter({
@@ -183,7 +181,7 @@
     formSel: "form",
     formRoot,
     hasForm,
-    isEduField: (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label)),
+    isEduField: (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label)),
     entrySel: FIELD,
     fieldInfo,
     customSelect,

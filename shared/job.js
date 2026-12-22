@@ -1,10 +1,7 @@
-// Application Autofill: the job posting itself (not the form). `AAF.jobInfo()` returns
-// { location, description, from } for the posting this application belongs to, read once per page
-// URL and logged. Used by the office-attendance rule (job location) and draft mode (job description).
-//
-// Sources, in order: the adapter's own `jobInfo()` (page DOM, inline data, a same-origin fetch of the
-// job page, a public posting API), then schema.org JobPosting JSON-LD on this page. Each value keeps
-// the first source that had it.
+// Application Autofill: the job posting itself (not the form). `AAF.jobInfo()` returns { location, description, from }
+// for the posting this application belongs to, read once per page URL and logged. Sources, in order: the adapter's own
+// `jobInfo()` (page DOM, inline data, a same-origin fetch of the job page, a public posting API), then schema.org
+// JobPosting JSON-LD on this page. Each value keeps the first source that had it.
 
 (() => {
   const AAF = globalThis.AAF;
@@ -43,7 +40,6 @@
       if (/TELECOMMUTE/i.test(job.jobLocationType || "")) locs.push("Remote");
       if (locs.length) out.location = locs.join("; ");
       if (job.description) out.description = htmlToText(job.description);
-      // For the application tracker (shared/tracker.js).
       if (job.title) out.title = clean(htmlToText(job.title));
       const org = [].concat(job.hiringOrganization || [])[0];
       const co = typeof org === "string" ? org : org?.name;

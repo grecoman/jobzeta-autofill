@@ -9,7 +9,7 @@
 //     school and location, `input#resume[type=file]` behind an "Attach" button.
 //   - classic boards (boards.greenhouse.io): `#application_form .field`, native <select>s, a location
 //     text input with an autocomplete list.
-// Discovery, widgets, resume, education, and learning come from shared/form.js; this file only holds
+// Discovery, widgets, resume, and education come from shared/form.js; this file only holds
 // Greenhouse's selectors.
 
 (() => {
@@ -51,7 +51,6 @@
     return got;
   }
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => ({
     role: [...document.querySelectorAll(".job__title h1, h1.app-title, #header h1, h1")].find(outsideForm)?.innerText,
     company: ([...document.querySelectorAll(".company-name")].find(outsideForm)?.innerText || "").replace(/^\s*at\s+/i, ""),

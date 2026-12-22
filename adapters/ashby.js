@@ -17,7 +17,7 @@
 //   - The "Autofill from resume" box sits OUTSIDE (before) the form container. A loose
 //     `[class*='ashby-application-form']` selector matched it first, so discovery searched only that
 //     box and found zero fields on the real page.
-// Discovery, widgets, resume, education, and learning come from shared/form.js; this file only holds
+// Discovery, widgets, resume, and education come from shared/form.js; this file only holds
 // Ashby's selectors and quirks.
 
 (() => {
@@ -58,7 +58,7 @@
   // that ask exactly for one of them go to the education step (school search keyword + aliases,
   // degree fallback steps). Longer questions ("Expected graduation date", "Are you currently pursuing
   // a degree?") stay with the main pass.
-  const isEduField = (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label)); // shared/form.js
+  const isEduField = (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label)); // shared/form.js
 
   // The "Autofill from resume" box has its own file input: uploading there makes Ashby parse the
   // resume and overwrite fields. The resume goes into the Resume field only.
@@ -80,22 +80,10 @@
     (/^\s*(mm|dd|yyyy)\b|pick (a )?date|select (a )?date/i.test(el.getAttribute("placeholder") || "") ||
       /(^|[\s_-])date(picker|-?input)?([\s_-]|$)/i.test(typeof el.className === "string" ? el.className : ""));
 
-  // Sections that forbid AI-written answers. Parallax's "More about yourself": "please respond in
-  // your own original, unassisted writing ... Submitting writing from other humans or AI models as
-  // your own will result in permanent disqualification". Those fields are never sent to Claude.
-  const OWN_WRITING = /unassisted|your own (original )?(words|writing)|own original|writing from (other humans or )?ai|ai[- ]generated|without (the )?(use|help) of ai|(use of )?ai (tools |models )?(is|are) (not (permitted|allowed)|prohibited)/i;
-  const noAI = (f) => {
-    const sec = f.c.closest(".ashby-application-form-section-container");
-    const desc = sec?.querySelector(".ashby-application-form-section-header-description")?.innerText || "";
-    return OWN_WRITING.test(desc) || OWN_WRITING.test(f.label);
-  };
-
-  // ----------------------------------------------------------- job posting
-  // The posting's location and description (office-attendance rule, draft mode). The /application tab
-  // may not show them, so: the job sidebar's "Location" on this page, Ashby's inline app data
-  // (`window.__appData = {...}`: locationName, secondaryLocations, descriptionPlainText /
-  // descriptionHtml), then the same from the overview page (/<company>/<id>, fetched same-origin),
-  // then its JSON-LD. A string field from the inline data, unescaped.
+  // The /application tab may not show them, so: the job sidebar's "Location" on this page, Ashby's inline app data
+  // (`window.__appData = {...}`: locationName, secondaryLocations, descriptionPlainText / descriptionHtml), then the
+  // same from the overview page (/<company>/<id>, fetched same-origin), then its JSON-LD. A string field from the
+  // inline data, unescaped.
   function appData(root) {
     const txt = [...root.querySelectorAll("script:not([src])")].map((s) => s.textContent).find((t) => /__appData/.test(t)) || "";
     const strs = (k) =>
@@ -150,7 +138,6 @@
     return `resume parse: ${ok ? `fields prefilled after ${AAF.now() - t0} ms` : "nothing prefilled within 6 s"}`;
   }
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => ({ role: document.querySelector(".ashby-job-posting-heading, h1")?.innerText });
 
   AAF.adapters.ashby = AAF.makeFormAdapter({
@@ -164,7 +151,6 @@
     isEduField,
     skipFile,
     dateInput,
-    noAI,
     jobInfo,
     jobMeta,
     fileBoxSel: `${ENTRY}, .ashby-application-form-input-file`,

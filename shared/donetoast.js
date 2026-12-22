@@ -64,7 +64,7 @@
     if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, "#dc2626");
     if (data.note) line(data.note, null, "note");
     if (total) line("Check the form, then submit it yourself.", null, "mut");
-    // An adapter's follow-up action (YC: "Redraft note"), only where the content script shows the toast itself.
+    // A follow-up ("Add to my profile"), only where the content script shows the toast itself.
     if (data.action && typeof opts.onAction === "function") {
       const b2 = document.createElement("button");
       b2.textContent = data.action;

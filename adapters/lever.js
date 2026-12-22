@@ -16,7 +16,7 @@
 //   - "Additional information": `textarea[name=comments]` under an h4, with only a placeholder.
 //   - EEO: native selects `eeo[gender]`, `eeo[race]`, `eeo[veteran]`, `eeo[disability]`, plus the
 //     disability form's signature name / date inputs.
-// Discovery, widgets, resume, education, and learning come from shared/form.js; this file only holds
+// Discovery, widgets, resume, and education come from shared/form.js; this file only holds
 // Lever's selectors and quirks.
 
 (() => {
@@ -35,12 +35,10 @@
   const hasForm = () => !!document.querySelector(ANCHOR) || !!document.querySelector(`${QUESTION} input, ${QUESTION} select, ${QUESTION} textarea`);
 
   // Lever has no education block; school / degree / major questions are custom cards.
-  const isEduField = (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label));
+  const isEduField = (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label));
 
-  // ----------------------------------------------------------- job posting
-  // Location and description for the office-attendance rule and draft mode. The /apply page shows the
-  // headline (`.posting-categories .location`, workplace type) but not the description, so: this page,
-  // then the posting page (/<company>/<id>, fetched same-origin: `[data-qa="job-description"]` /
+  // The /apply page shows the headline (`.posting-categories .location`, workplace type) but not the description, so:
+  // this page, then the posting page (/<company>/<id>, fetched same-origin: `[data-qa="job-description"]` /
   // `.section-wrapper .section`), then Lever's public postings API.
   const textOf = (el) => (el?.innerText || el?.textContent || "").replace(/\s+\n/g, "\n").trim();
   function fromPage(root) {
@@ -92,7 +90,6 @@
     return `resume parse: ${ok ? `fields prefilled after ${AAF.now() - t0} ms` : "nothing prefilled within 5 s"}`;
   }
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => ({ role: textOf(document.querySelector(".posting-headline h2, .posting-header h2")) });
 
   AAF.adapters.lever = AAF.makeFormAdapter({

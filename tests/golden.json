@@ -1352,7 +1352,7 @@
     "FIELD Resume fill1 = \"resume: \\\"Resume202601050915.pdf\\\" is on file (first fill of this job); replacing it with TestApplicantResume.pdf / resume: chosen TestApplicantResume.pdf; iCIMS uploads it when you continue (replaces \\\"Resume202601050915.pdf\\\") / resume: waited 700 ms for the form to settle\"",
     "FIELD Resume fill2 = \"resume: kept TestApplicantResume.pdf (chosen earlier; iCIMS uploads it when you continue)\"",
     "FIELD Resume fill3 = \"resume: kept \\\"Resume202612160101.pdf\\\" (replaced by Application Autofill earlier for this job)\"",
-    "FIELD Resume fill4 = \"resume: \\\"Resume202612160101.pdf\\\" is on file (your resume in Options changed since it was replaced for this job); replacing it with TestApplicantResume.pdf / resume: chosen TestApplicantResume.pdf; iCIMS uploads it when you continue (replaces \\\"Resume202612160101.pdf\\\") / resume: waited 700 ms for the form to settle\"",
+    "FIELD Resume fill4 = \"resume: \\\"Resume202612160101.pdf\\\" is on file (your resume in your profile changed since it was replaced for this job); replacing it with TestApplicantResume.pdf / resume: chosen TestApplicantResume.pdf; iCIMS uploads it when you continue (replaces \\\"Resume202612160101.pdf\\\") / resume: waited 700 ms for the form to settle\"",
     "FIELD Resume fill5 = \"resume: kept TestApplicantResume.pdf (chosen earlier; iCIMS uploads it when you continue)\"",
     "FIELD Resume fill6 = \"resume: \\\"Resume202601050915.pdf\\\" is on file (first fill of this job); replacing it with TestApplicantResume.pdf / resume: uploaded TestApplicantResume.pdf, but neither the file input nor the page shows it, and iCIMS still has \\\"Resume202601050915.pdf\\\" on file; left for you\"",
     "FIELD Resume fill7 = \"resume: \\\"Resume202601050915.pdf\\\" is on file; no job id in this page's URL to remember a replacement by, so it's left as is\""
@@ -1363,7 +1363,7 @@
     "FIELD Resume fill1 = \"resume: \\\"Resume202601050915.pdf\\\" is on file (first fill of this job); replacing it with TestApplicantResume.pdf / resume: uploaded; the page is reloading with the parsed resume\"",
     "FIELD Resume fill2 = \"replaced resume on file (Resume202601050915.pdf) with TestApplicantResume.pdf (iCIMS lists it as \\\"Resume202612160101.pdf\\\")\"",
     "FIELD Resume fill3 = \"resume: kept \\\"Resume202612160101.pdf\\\" (replaced by Application Autofill earlier for this job)\"",
-    "FIELD Resume fill4 = \"resume: \\\"Resume202612160101.pdf\\\" is on file (your resume in Options changed since it was replaced for this job); replacing it with TestApplicantResume.pdf / resume: uploaded; the page is reloading with the parsed resume\"",
+    "FIELD Resume fill4 = \"resume: \\\"Resume202612160101.pdf\\\" is on file (your resume in your profile changed since it was replaced for this job); replacing it with TestApplicantResume.pdf / resume: uploaded; the page is reloading with the parsed resume\"",
     "FIELD Resume fill5 = \"replaced resume on file (Resume202612160101.pdf) with TestApplicantResume.pdf (iCIMS lists it as \\\"Resume202612160202.pdf\\\")\"",
     "FIELD Resume fill6 = \"resume: kept \\\"Resume202612160202.pdf\\\" (replaced by Application Autofill earlier for this job)\"",
     "FIELD Resume fill7 = \"resume: \\\"Resume202601050915.pdf\\\" is on file (first fill of this job); replacing it with TestApplicantResume.pdf / resume: uploaded; the page is reloading with the parsed resume\"",

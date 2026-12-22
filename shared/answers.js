@@ -1,5 +1,4 @@
-// Answers that need the form's own options (Jobzeta): schools by name, and the citizenship, clearance, shift and
-// essential-function questions from what the applicant saved. Everything here is pure (tests/answers.test.js).
+// Everything here is pure (tests/answers.test.js).
 (() => {
   const AAF = (globalThis.AAF ??= {});
   const norm = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[’']/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();

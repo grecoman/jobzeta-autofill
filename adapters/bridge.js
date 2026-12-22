@@ -205,7 +205,7 @@
       fieldInfo,
       customSelect,
       ignoreSel: IGNORE,
-      isEduField: (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label)),
+      isEduField: (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label)),
       isAutocomplete: (el) => el.matches('input[aria-autocomplete="list"]:not([role="combobox"])'),
       requiredSel: '.required, [class*="required"], [class*="asterisk"]',
       fileBoxSel: '[class*="upload"], [class*="attachment"], [class*="resume"], fieldset, .form-group',
@@ -221,6 +221,5 @@
     return adapter;
   }
 
-  AAF.bridgeSites = SITES;
   for (const site of SITES) if (site.host.test(location.hostname)) AAF.adapters[site.name] = makeSite(site);
 })();

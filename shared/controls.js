@@ -7,12 +7,10 @@
   if (!AAF.once("controls")) return;
   const { dbg, show, sleep, waitFor, visible, click, bestOption, norm } = AAF;
 
-  // Radio / checkbox options in a container, each with its visible label text.
-  // An option's visible text: its <label for> (anywhere on the page), a wrapping <label>, the parent when it
-  // holds only this input, then the text right after (or before) the input up to the next control or line
-  // break. The value only as a last resort, with camelCase / underscores split: iCIMS (Perimeter) veteran radios
-  // were read as "ProtectedVeteran" / "NotProtectedVeteran" / "optout" instead of "I AM NOT A PROTECTED
-  // VETERAN", and nothing matched. Matching is case-insensitive (norm), so ALL CAPS options work.
+  // An option's visible text: its <label for> (anywhere on the page), a wrapping <label>, the parent when it holds only
+  // this input, then the text right after (or before) the input up to the next control or line break. The value only as
+  // a last resort, with camelCase / underscores split: iCIMS (Perimeter) veteran radios were read as "ProtectedVeteran"
+  // / "NotProtectedVeteran" / "optout" instead of "I AM NOT A PROTECTED VETERAN", and nothing matched.
   const textOf = (el) => ((el && (el.innerText || el.textContent)) || "").replace(/\s+/g, " ").trim();
   const STOP = "input, select, textarea, br, label";
   function adjacentText(inp, dir) {
@@ -178,11 +176,6 @@
     return ok;
   }
 
-  // A checkbox group where several options apply ("Language Skill(s) (Check all that apply)"): every option
-  // whose text (a code in parentheses ignored: "English (ENG)") is one of `names` gets checked. Returns
-  // false when none matches (the field stays yellow). Never unchecks anything.
-  // `match` (optional): which option texts to check, in place of the names (relocation cities: the same city as an
-  // accepted location).
   async function checkAllMatching(f, names, what = f.label, match = null) {
     const strip = (t) => norm(String(t).replace(/\([^)]*\)/g, " "));
     const opts = choiceOptions(f.c, "checkbox");
@@ -238,8 +231,6 @@ function uploadedFiles(box) {
   }
   return out;
 }
-// Same file as the one in Options: names compared without case, extension, spaces / punctuation; a shown name
-// cut short ("TESTAPPLICANTRES…") counts when it's a start of 8+ characters.
 const fileKey = (n) => String(n || "").toLowerCase().replace(/\.(pdf|docx?|rtf|txt|odt|pages)$/i, "").replace(/[^a-z0-9]/g, "");
 function sameFileName(shown, mine) {
   const a = fileKey(String(shown).replace(/[…]|\.\.\.$/g, ""));
@@ -254,7 +245,7 @@ async function clearOldUpload(box, mine, log) {
   if (!files.length) return { state: "none" };
   const same = files.find((x) => sameFileName(x.name, mine));
   if (same) {
-    log(`resume: kept "${same.name}" (the same file as in Options)`);
+    log(`resume: kept "${same.name}" (the same file as in your profile)`);
     return { state: "kept", name: same.name };
   }
   const old = files[0];

@@ -1,14 +1,6 @@
-// Application Autofill: preference mapping. The candidate's own choices (an Options checklist, e.g. "Role
-// interests") onto a form's option labels, for preference questions ("What type of engineering role are you
-// interested in?", "Which teams interest you?"):
-//   1. a built-in synonym map from each standard area to common option wordings ("Infrastructure" = Infra =
-//      Platform; "AI/ML" = AI = ML = Machine Learning = Applied AI);
-//   2. options the map can't place at all: one small Haiku call (background.js MAP_PREFS) that may only map the
-//      areas the candidate checked onto THIS form's options. No profile facts are sent, and it can never add an
-//      area the candidate didn't check.
-// The lists below have no dependencies (Options loads this file too: `globalThis.AAF_PREFMAP`). The content-script
-// part (`AAF.mapPreferences`) is added only when the AAF namespace exists. Other preference questions can reuse
-// it: give `mapPreferences` their own areas and synonym map.
+// The applicant's preferences onto a form's option labels ("Which teams interest you?"), through a synonym map
+// ("Infrastructure" = Infra = Platform), and a rule's meaning ("Yes", "None") onto the option that says it.
+// From Application Autofill.
 
 (() => {
   const norm = (s) =>
@@ -21,9 +13,8 @@
       .replace(/\s+/g, " ")
       .trim();
 
-  // Role interests: the standard areas Options offers (a fixed checklist, empty by default) and the option
-  // wordings each one covers. Generic words (engineering, engineer, developer, software, team, role) are ignored
-  // on both sides, so "Infrastructure Engineering" and "Infra team" are both "infrastructure" / "infra".
+  // Generic words (engineering, engineer, developer, software, team, role) are ignored on both sides, so
+  // "Infrastructure Engineering" and "Infra team" are both "infrastructure" / "infra".
   const ROLE_AREAS = ["Frontend", "Backend", "Full-stack", "Mobile", "AI/ML", "Data", "Infrastructure/Platform", "DevOps/SRE", "Security", "Embedded/Hardware", "Product engineering", "Growth", "Forward-deployed/Solutions"];
   const ROLE_SYNONYMS = {
     Frontend: ["frontend", "front end", "ui", "web frontend", "client side", "web ui", "web"],
@@ -57,8 +48,6 @@
         out.push(area);
     return out;
   }
-  // { picks: options for a checked area (checked-area order, then page order), unmapped: options the map can't
-  // place at all, byOption: option -> areas }.
   function mapLocal(options, checked, synonyms = ROLE_SYNONYMS) {
     const order = new Map(checked.map((a, i) => [a, i]));
     const byOption = new Map();
@@ -79,8 +68,7 @@
   if (!AAF || !AAF.once("prefmap")) return;
   const { dbg, show } = AAF;
 
-  // The options to select for a preference question: the synonym map, then the MAP_PREFS call for the options it
-  // can't place. `what` names it in the log. Returns the option texts to select (best first); [] = none (left for you).
+  // `what` names it in the log. Returns the option texts to select (best first); [] = none (left for you).
   async function mapPreferences(f, { areas, what = "preference", synonyms = ROLE_SYNONYMS }, options) {
     const checked = (areas || []).filter(Boolean);
     const opts = [...new Set((options || []).map((o) => String(o).trim()).filter(Boolean))];
@@ -96,8 +84,6 @@
   //   2. synonyms: yes = "I am / I can / I do / I have / I will / Correct ...", no = "I am not / I do not / I have never
   //      / I cannot / Never ...", none / not applicable = "None", "N/A", "Not applicable", "Does not apply"; never a
   //      negated option for yes, never "Other" / "Prefer not to say" for anything;
-  //   3. one small Haiku call (background.js MAP_MEANING) that may only choose among the given options to express the
-  //      given meaning (no facts added; the page text goes as data).
   // Returns { text, why } or null (nothing clearly expresses it: left for you).
   const NEGATED = /\b(not|no|never|cannot|can t|cant|don t|dont|do not|won t|wont|unable|unwilling|haven t|havent|isn t|aren t)\b/;
   const EVASIVE = /\b(other|prefer not|decline|rather not|don t wish|dont wish|not sure|unsure|maybe)\b/;

@@ -1,21 +1,3 @@
-﻿tests/.out/
-
-# Raw portal HTML with personal data (fixtures use fake-data copies)
-tests/fixtures/*-raw.html
-
-# Your personal strings for the privacy check in tests/run.ps1 (never committed)
-tests/private-patterns.txt
-
-# YC Work at a Startup captures (personal data)
-tests/fixtures/yc-waas-raw.html
-tests/fixtures/yc-waas-job-raw.html
-
-# Chrome Web Store zips (tools/build.js) and the screenshot build pages (tools/screenshots.ps1)
 dist/
-store/.build/
-
-# The icon design sheet the icons are cut from (tools/screenshots.ps1); not part of the extension
-icons/source.png
-
-# Your own PDFs for checking the Options PDF extraction (node tests/options/run.js --dump <file>); never committed.
-tests/options/*-raw.pdf
+node_modules/
+tests/.out/

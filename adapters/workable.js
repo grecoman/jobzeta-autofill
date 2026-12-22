@@ -29,11 +29,6 @@
   const hasForm = () => !!formRoot();
   const profile = () => AAF.state?.profile || {};
   const once = new Set();
-  const logOnce = (k, msg) => {
-    if (once.has(k)) return;
-    once.add(k);
-    dbg(msg);
-  };
 
   // A radio group's question: the element its fieldset names with aria-labelledby (the option wrappers name the question
   // and their own "YES" / "NO", so the fieldset's is the one to read).
@@ -47,8 +42,7 @@
   // ----------------------------------------------------------- custom questions we know, and the ones we don't
   const QA = '[data-ui^="QA_"]';
   const TEXTLIKE = ["text", "email", "url", "tel", "number", ""];
-  // Known: a text-like input, a textarea, a radio group of role=radio options. Anything else (select, checkbox, date,
-  // file, combobox, ...) is not guessed at.
+  // Anything else (select, checkbox, date, file, combobox, ...) is not guessed at.
   function knownQA(el) {
     if (el.tagName === "INPUT") return TEXTLIKE.includes((el.getAttribute("type") || "").toLowerCase());
     if (el.tagName === "TEXTAREA") return true;
@@ -122,8 +116,7 @@
     const t = AAF.today();
     return y * 12 + m > t.year * 12 + t.month ? { v: "", future: d.v } : d;
   };
-  // A role's saved description (the same text Workday's Role Description gets), as is: never a rule rewrite, Claude or a
-  // draft. Longer than the box's maxlength: cut at the last line break that fits (else a sentence end, else a space).
+  // Longer than the box's maxlength: cut at the last line break that fits (else a sentence end, else a space).
   const roleText = (x) => String(x.description || "").replace(/\r\n?/g, "\n").trim();
   function fitLength(el, v, what) {
     const max = el.maxLength > 0 ? el.maxLength : 0;
@@ -503,7 +496,6 @@
     return { location: locs.join("; "), description: desc.slice(0, 12000) };
   }
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => {
     const form = formRoot();
     const heads = [...document.querySelectorAll('[data-ui="job-title"], h1, h2')].filter((h) => !form?.contains(h) && visible(h));
@@ -517,9 +509,7 @@
     formSel: FORM,
     formRoot,
     hasForm,
-    // Workable's own Education is the section editors (fillSection). Custom questions about school / GPA / graduation go
-    // through the main-pass rules (graduation year, the fixed-education-label fallback from your first entry: blue,
-    // never Claude), not the form.js education step, which fills them without an outline.
+    // Workable's own Education is the section editors (fillSection).
     isEduField: () => false,
     fieldInfo,
     // An Education / Experience editor's fields are filled by fillSection, never the main pass (one left open is yours).

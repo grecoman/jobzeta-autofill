@@ -7,11 +7,8 @@
   const AAF = globalThis.AAF;
   if (!AAF.once("profile")) return;
   const { norm, visible, dbg, show, SKIP, parseDate, splitAlts, hasPhrase, hasPosPhrase } = AAF;
-  // Code defaults used when a setting is blank. Keep in sync with DEFAULT_PROFILE in options.js.
+  // Code defaults used when a setting is blank.
   const DEFAULT_PHONE_TYPES = "Mobile | Cell | Cellular | Cell Phone | Mobile Phone | Home Cellular | Personal Cell | Personal Mobile";
-  // Application location and office locations have no default (Options "Application location" / "Office locations"):
-  // blank = the location / office-preference questions are left for you, never sent to Claude; office attendance is
-  // then decided only by where you live. Keep in sync with options.js.
   const DEFAULT_LOCATION = { search: "", matches: "" };
   const DEFAULT_OFFICE_METRO = "";
   // The accepted application locations: the list, else the search term; "" when neither is set.
@@ -20,21 +17,17 @@
     const list = p.applicationLocation?.matches?.trim() || search || DEFAULT_LOCATION.matches;
     return { search: search || splitAlts(list)[0] || "", list };
   };
-  // The city you apply from, for city and city / state questions (never street-address fields): Options "Application
-  // location: search term" ("New York"; "New York, NY" gives its own state), else your address city; the state is your
-  // address state's abbreviation.
+  // The city you apply from, for city and city / state questions (never street-address fields):
   const askCity = (p) => {
     const addrSt = STATE_ABBR[norm(p.state || "")] || p.state || "";
     const search = String(p.applicationLocation?.search || "").trim();
-    if (!search) return { city: p.city || "", st: addrSt, from: "your address (no application location search term in Options)" };
+    if (!search) return { city: p.city || "", st: addrSt, from: "your address (no application location search term in your profile)" };
     const [c, s] = search.split(",").map((x) => x.trim());
     const st = s ? STATE_ABBR[norm(s)] || (/^[a-z]{2}$/i.test(s) ? s.toUpperCase() : s) : addrSt;
     return { city: c, st, from: `the application location search term "${search}"${s ? "" : " and your address state"}`, fromCity: `the application location search term "${search}"` };
   };
-  // Returned by a rule that must leave the field yellow (no learned answer, no Claude).
   const NEEDS = Symbol("needs");
   // Default school search keyword: the school name without generic words ("Lakeview University" -> "Lakeview").
-  // Keep in sync with options.js.
   const schoolKeyword = (school) =>
     String(school || "").replace(/\b(the|university|college|of|at|suny|cuny|state|institute|school)\b/gi, " ").replace(/[()]/g, " ").replace(/\s+/g, " ").trim() || String(school || "");
 
@@ -45,12 +38,10 @@
     return { month: d.getMonth() + 1, day: d.getDate(), year: d.getFullYear() };
   }
 
-  // ---- Class year ("What year are you currently in?" [Sophomore, Junior, Senior, 1st-year Master's, 2nd-year Master's];
-  // Ridgeway: classified "education status" and left yellow): from the expected graduation date and the degree level. The
-  // academic year runs August - July; graduating in this academic year = the final year (Senior / 4th year / Final year;
-  // a master's: 2nd-year Master's), one year out = Junior (1st-year Master's), and so on; "Class of <year>" / "Graduating
-  // in <year>" by the graduation year. "Rising <level>" options only from May to August. Returns null (no expected
-  // graduation date), { none } (graduated, too far out) or { what, left, choose }.
+  // The academic year runs August - July; graduating in this academic year = the final year (Senior / 4th year / Final
+  // year; a master's: 2nd-year Master's), one year out = Junior (1st-year Master's), and so on; "Class of <year>" /
+  // "Graduating in <year>" by the graduation year. Returns null (no expected graduation date), { none } (graduated, too
+  // far out) or { what, left, choose }.
   function classYearChoice(p) {
     const g = parseDate(p.expectedGraduation);
     if (!g.year) return null;
@@ -106,8 +97,6 @@
     };
   }
   const CLASS_YEAR_Q = /^(what|which) (year|class|grade) (are you|of (school|college|university|study) are you) (currently )?in\b|^(what|which) (year|class) (of (school|college|university|study) )?are you\b|^(what is your )?(current )?(year (in|of) (school|college|university|study|your (degree|program))|class (standing|year|level)|academic (standing|year|level|class)|year of study|school year|grade level)$|^(which|what) class are you in\b|^current year (in|of) (school|college|university|study)\b/;
-  // Age from Options "Birth month / year" (MM/YYYY), the 1st of the month assumed: one age, or, in the birth
-  // month itself (the real birthday may still be ahead), both possible ages. null = not set / malformed.
   function ageCandidates(birth) {
     const m = String(birth || "").trim().match(/^(\d{1,2})\/(\d{4})$/);
     if (!m || +m[1] < 1 || +m[1] > 12) return null;
@@ -131,18 +120,11 @@
     if ((m = s.match(/^\s*(\d{1,3})\s*(?:years?(?: old)?)?\s*$/))) return [+m[1], +m[1]];
     return null;
   }
-  // The option whose range holds every possible age (the narrowest when ranges overlap); null when the
-  // possible ages fall in different options (a range edge in the birth month) or none holds them.
   const ageChoice = (ages) => (texts) => {
     const ok = texts.map((t) => [t, ageRange(t)]).filter(([, r]) => r && ages.every((x) => x >= r[0] && x <= r[1]));
     return ok.length ? ok.sort((a, b) => a[1][1] - a[1][0] - (b[1][1] - b[1][0]))[0][0] : null;
   };
 
-  // How long a work authorization is valid, for someone whose authorization doesn't expire (a U.S. citizen): the option
-  // that says so (permanent / indefinite / no expiration / does not expire / not applicable / U.S. citizen), else the
-  // longest span the options name ("2+ years" over "1-2 years" over "Less than 1 year": open-ended ranges by their
-  // start, then closed ranges by their end; months count as fractions of a year), never "I don't know" / "Other" /
-  // "Prefer not to say". null = no option names a span (yellow).
   const AUTH_PERMANENT = /\b(permanent(ly)?|indefinite(ly)?|no expir\w*|does not expire|doesnt expire|never expires?|not expire|without expir\w*|unlimited|no end date|not applicable|n a|na|u ?s citizen|us citizen|citizen|green card|permanent resident|lawful permanent)\b/;
   function authDurationChoice(texts) {
     const ts = texts || [];
@@ -161,8 +143,6 @@
     return ranked[0][0];
   }
 
-  // A count among options ("0", "1", "2", "3+", "1-2", "3 or more", "None", "One internship", "More than 3"): the
-  // option whose range holds n (the narrowest), via ageRange after words become digits; null = none holds it.
   const WORD_NUM = { none: 0, zero: 0, no: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
   const countText = (t) =>
     String(t).toLowerCase().replace(/\b(none|zero|no|one|two|three|four|five|six)\b/g, (w) => String(WORD_NUM[w])).replace(/\b(prior |previous |past )?internships?\b/g, " ").replace(/\s+/g, " ").trim();
@@ -185,11 +165,6 @@
   // authorization, matched "work authorization" in the label). Requiring / needing sponsorship is always the sponsorship
   // question, whatever else the label says; the work-authorization rule never answers it.
   const SPONSOR_ASK = /\b(require|requires|required|requiring|need|needs|needing)\b.{0,50}\bsponsor(ship|ed|ing)?\b|\bsponsor(ship)?\b.{0,40}\b(require|requires|required|need|needs|needed)\b/;
-  // Limits on your work authorization (Quillmark: "Are there any limitations on your authorization that would prevent
-  // you from working at Quillmark after a certain date?" got the work-authorization Yes from the classifier):
-  // limitations / restrictions / conditions on it, an expiry, a time limit, "after a certain date". A yes / no answered
-  // on the same basis as sponsorship. Not "how long / when" (the duration rule), not "authorized to work without
-  // restriction" (work authorization).
   const AUTH_WORD = "(?:work |employment |u s |us |current )*(?:authori[sz]ation(?: to work)?|work permit|visa|immigration status|work status|right to work|ability to work|eligibility to work)";
   const AUTH_LIMIT_Q = new RegExp(
     `\\b(limitations?|restrictions?|limits?|conditions?|constraints?)\\b(?: \\w+){0,3}? (on|to|of|in|with) (your |the |any )?${AUTH_WORD}\\b` +
@@ -199,11 +174,7 @@
     `|\\bprevent you from (working|being employed|continuing to work)\\b.{0,60}\\b(after|beyond|past) (a |any )?(certain|specific|particular|set|future) date\\b`);
   // Yes / no rules only answer yes / no questions (Quillmark: the essay "We're Series B startup, have an in-office (5
   // days a week), mission oriented culture... What draws you to an environment like that, over something bigger and
-  // more settled?" got the office rule's "Yes"). A text box / textarea whose question (the last sentence ending in "?",
-  // else the last sentence; parentheticals set aside) that does not read as yes / no (YES_NO_ASK below) is open-ended:
-  // a rule's Yes / No is never typed there (profileValue below), and the classifier's yes / no settings don't answer it
-  // (main.js): it goes the open-ended way (a draft, unless its topic is never drafted). YES_NO_START (broader) is the
-  // limitations rule's yes / no test.
+  // more settled?" got the office rule's "Yes"). YES_NO_START (broader) is the limitations rule's yes / no test.
   const YES_NO_START = /^(are|is|am|was|were|do|does|did|have|has|had|will|would|can|could|should|shall|may|might)\b/;
   const askedPart = (label) => {
     const raw = String(label || "").replace(/\([^)]*\)/g, " ").replace(/^\s*(q(uestion)?\s*)?\d{1,2}[a-z]?\s*[.):]\s+/i, "");
@@ -302,10 +273,8 @@
     return /preferred/.test(ids) || /\bpreferred\b|name you go by|go by|nickname/.test(f.nl || "") || /preferred name/.test(headingBefore(f.c));
   }
 
-  // Government / defense attestations: government, DoD or military official/employee, post-government
-  // employment, ethics opinions, foreign government officials, conflicts of interest, debarment.
-  // Answering these wrong is a false statement to an employer (often a defense contractor), so they
-  // never get rule or Claude answers, only an exact learned answer; otherwise they're left yellow.
+  // Government / defense attestations: government, DoD or military official/employee, post-government employment,
+  // ethics opinions, foreign government officials, conflicts of interest, debarment.
   const GOV_ATTEST = new RegExp(
     [
       "post government employment",
@@ -323,10 +292,7 @@
   );
   const ATTEST = Symbol("attest");
 
-  // ---- Government / military history ("Have you ever been employed by the U.S. Government?", "Are you a current
-  // or former DoD employee?", "Have you ever served in the armed forces?", "Are you a military spouse?", "Are you
-  // a current or former non-US government official?"): facts from Options "Government / military history"
-  // (`answers.govEmployee`, `armedForces`, `militarySpouse`, `foreignOfficial`: Yes / No / blank). Checked before
+  // ---- Government / military history ("Have you ever been employed by the U.S. Yes / No / blank). Checked before
   // GOV_ATTEST. Statements to agree to, signatures, post-government employment / ethics opinions / Section 847,
   // conflicts of interest, debarment and relatives' questions stay attestations (yellow).
   const GOV_KINDS = [
@@ -364,7 +330,7 @@
     const desc = kinds.map((x) => `${x.what}: ${x.v || "blank"}`).join(", ");
     if (!namedLogged.has("gov|" + f.label)) {
       namedLogged.add("gov|" + f.label);
-      dbg(`government / military history: ${desc} -> ${ans ? `${ans} (blue)` : "left for you (never Claude)"}: ${f.label.slice(0, 80)}`);
+      dbg(`government / military history: ${desc} -> ${ans ? `${ans} (blue)` : "left for you"}: ${f.label.slice(0, 80)}`);
     }
     if (!ans) return NEEDS;
     if (f.type === "text" || f.type === "textarea") return { value: ans, review: true };
@@ -462,15 +428,12 @@
           dbg(`named-employer question: companies ${show(named)}; ${hits.length ? `in your history (${show(hits)})` : "none in your history, answering No / Never (blue)"}`);
         }
         if (hits.length) return inHistory(f, p, hits);
-        // Options like "Never Employed at Harbor Marine" / "Former" / "Current".
         return { value: { steps: [["No"], ["Never Employed", "Never"], ["I have not", "I have never", "Not a"]], what: "named employer" }, review: true };
       }
     }
-    // "Please indicate your Brightmoor employment history." / "Employment history with Brightmoor" (Brightmoor, Greenhouse: a
-    // dropdown "I have never worked for X, Y or Z" / "I currently work for ..." / "I previously worked for ..." went to
-    // Haiku): the company after "your" or "with / at / for", plus any the options name. None in your work history = the
-    // option meaning never worked there; a current job there = the current option; an ended one = the former option, all
-    // by meaning (`employmentHistoryChoice`). Blue, never Claude. Not "describe / list your employment history" (free text).
+    // None in your work history = the option meaning never worked there; a current job there = the current option; an
+    // ended one = the former option, all by meaning (`employmentHistoryChoice`). Not "describe / list your employment
+    // history" (free text).
     const ehRaw = String(f.label || "").replace(/[*✱]/g, " ");
     if (/\b(employment|work|employee) history\b/.test(L) && !/\b(describe|tell us|explain|list|summari[sz]e|upload|attach|resume|cv|verify|verification|check|background)\b/.test(L) && !GOV_ATTEST.test(L) && !/government|military|armed forces|\bdod\b|federal/.test(L)) {
       const ehM = ehRaw.match(/\b(?:your|the)\s+(.+?)\s+(?:employment|work|employee)\s+history\b/i) || ehRaw.match(/\b(?:employment|work|employee)\s+history\s+(?:with|at|for)\s+(.+?)(?:\s*[(.?:;,]|$)/i);
@@ -497,12 +460,11 @@
     if (hits.length) return inHistory(f, p, hits);
     return { value: ["No", "I have not", "I have never", "Never"], review: true };
   }
-  // A named company in your work history (learned-answers review: "Were you previously employed by Northwind?" must be
-  // Yes from your history, never a learned answer): Yes, or the Current / Former option, blue. A question with a time
-  // window ("since July 2002", "within the last 24 months", "on or after January ...") is yours: the dates matter.
+  // Yes, or the Current / Former option, blue. A question with a time window ("since July 2002", "within the last 24
+  // months", "on or after January ...") is yours: the dates matter.
   const TIME_WINDOW = /\b(since|within the (last|past)|in the (last|past)|during the (last|past)|on or (after|before)|last \d+ (years?|months?)|past \d+ (years?|months?)|\d+ (years?|months?) ago)\b/;
   // Current vs former: an experience is current when "I currently work here" is ticked or its end date is still ahead;
-  // otherwise (an end date passed, or none given) it has ended. Previous employers (Options) have ended.
+  // otherwise (an end date passed, or none given) it has ended.
   function jobIsCurrent(x) {
     if (x.current) return true;
     const y = Number(x.endYear);
@@ -551,10 +513,7 @@
     return { value: { steps: [["Yes"], asCurrent ? CUR : FORMER, ["I have", "I am"]], what: "named employer" }, review: true };
   }
 
-  // The option meaning never / currently / previously worked there (Brightmoor's employment-history dropdown): the
-  // companies are the one the question names plus those the options name ("worked for X, Y or Z", "employed by X");
-  // none in your work history = the option meaning never; a current job at one = the current option; an ended one = the
-  // former option. No company anywhere, a time window in the question, or no option with that meaning = null (yellow).
+  // No company anywhere, a time window in the question, or no option with that meaning = null (yellow).
   function employmentHistoryChoice(named, p, f) {
     const kindOf = (t) => {
       const n = norm(t);
@@ -572,7 +531,7 @@
       const companies = [...new Set([...named, ...fromOpts].map((s) => s.trim()))].filter((s, i, a) => a.findIndex((x) => sameCompany(x, s)) === i);
       const once = !namedLogged.has("ehc|" + f.label) && namedLogged.add("ehc|" + f.label);
       if (!companies.length) {
-        if (once) dbg(`employment history: no company named in the question or its options; left for you (never sent to Claude): ${f.label.slice(0, 80)}`);
+        if (once) dbg(`employment history: no company named in the question or its options; left for you: ${f.label.slice(0, 80)}`);
         return null;
       }
       const jobs = historyJobs(p);
@@ -589,10 +548,8 @@
     };
   }
 
-  // ---- Field of study (every portal): the entry's field, then its "Field of study fallbacks" (Options,
-  // "|"-ordered; blank = the field alone), as ordered steps (steps after the first are blue). Matched as
-  // word sets (matchAlts / sameField: "Engineering,Computer" = "Computer Engineering"). Searchable lists
-  // are searched with the full field, then its longer words ("Computer", "Engineering").
+  // Matched as word sets (matchAlts / sameField: "Engineering,Computer" = "Computer Engineering"). Searchable lists are
+  // searched with the full field, then its longer words ("Computer", "Engineering").
   function fieldOfStudyValue(x) {
     if (!x?.field) return undefined;
     const names = [x.field, ...splitAlts(x.fieldFallbacks || "")].filter((n, i, a) => a.findIndex((m) => AAF.fieldKey(m) === AAF.fieldKey(n)) === i);
@@ -600,9 +557,9 @@
     const searches = [x.field, ...words].filter((t, i, a) => a.findIndex((u) => norm(u) === norm(t)) === i);
     return { steps: names.map((n) => [n]), searches, fos: true, what: "field of study" };
   }
-  // ---- Highest education level ("Highest Education Level", "What is the highest level of education you
-  // have completed?"): from the expected graduation date. Before it: some college; on / after it: a
-  // bachelor's. Ordered steps, blue, never Claude. (The degree you're pursuing is the education step's.)
+  // ---- Highest education level ("Highest Education Level", "What is the highest level of education you have
+  // completed?"): from the expected graduation date. Before it: some college; on / after it: a bachelor's. (The degree
+  // you're pursuing is the education step's.)
   const HIGHEST_EDU = /\bhighest (degree|diploma)( or (degree|diploma))?\b.{0,20}\b(received|completed|earned|obtained|attained|awarded)\b|\bhighest (level of |levels of )?(education|schooling)\b|\bhighest (education|educational) (level|attainment)\b|\bhighest level (of education )?(completed|attained|achieved)\b|\blevel of education (completed|attained|achieved)\b|\bhighest (completed|attained|achieved) (level of )?(education|schooling|degree)\b|\beducation level (completed|attained|achieved)\b|\bhighest level of (completed )?education\b/;
   // `received`: the question asks what you have RECEIVED / completed / earned ("Highest degree or diploma
   // received"): before graduation that's your high school diploma (then Some College when the list has no
@@ -670,7 +627,6 @@
     if (["radio", "dropdown", "checkgroup"].includes(f.type)) f.yesAlt = { for: v, what, detail, not: CONTRA[v] };
     return { value: f.type === "checkbox" ? yes : v, review: true };
   }
-  // The meaning behind each Options fixed answer (FIXYES), for the mapper's DETAIL.
   const FIX_DETAIL = {
     "work authorization": { Yes: "the applicant is legally authorized to work in the United States for any employer", No: "the applicant is not authorized to work in the United States" },
     sponsorship: { Yes: "the applicant needs visa sponsorship", No: "the applicant does not need and will never need visa sponsorship (no visa)" },
@@ -695,14 +651,10 @@
       .map((o) => ({ x: o.x, why: why(o.x) }));
   }
   const recentExperience = (p) => experiencesByRecency(p)[0] || null;
-  // The office rule's Yes with its meaning: the office that matches where you live or your office locations (the shared
-  // place matcher), never an option saying you're not available for the office, and never another office (a Claude pick
-  // of one is rejected). A select-all-that-apply gets every matching office.
+  // A select-all-that-apply gets every matching office.
   function officeAlt(hit, accepted, p) {
     const mine = (t) => !!(inMetro(t, accepted) || isHome(t, p));
     const NOT_AVAILABLE = /\b(not available|unavailable|not able|unable|cannot|can t|not willing|unwilling|not open|remote only|fully remote|no office|none of|neither|not interested|not in)\b|^(no|none)\b/;
-    // The options seen by the chooser: a mapper pick is "another office" only when the list holds an office of yours (an
-    // acknowledgment list, "I understand" / "I do not understand", has none: greenhouse-based-in).
     let listed = [];
     const picks = (texts) => ((listed = texts), texts.filter((t) => !NOT_AVAILABLE.test(norm(t)) && mine(t)));
     return {
@@ -718,17 +670,15 @@
     };
   }
   function yesOption(kind, texts, p, answer = "Yes") {
-    // Options that say whether you need a visa / sponsorship ("I am based in the US where I do not need visa support" /
-    // "I want to be based in the US where I will need visa support"): decided by that meaning, before Haiku. Work
-    // authorization Yes and sponsorship No = the one option saying you need none (not one about being outside the U.S.);
-    // sponsorship Yes = the one saying you need one.
+    // Work authorization Yes and sponsorship No = the one option saying you need none (not one about being outside the
+    // U.S.); sponsorship Yes = the one saying you need one.
     if (["work authorization", "sponsorship"].includes(kind)) {
       const wantNone = (kind === "work authorization" && answer === "Yes") || (kind === "sponsorship" && answer === "No");
       const wantNeed = kind === "sponsorship" && answer === "Yes";
       const outside = (x) => /\b(outside|not based in|not located in|abroad)\b/.test(norm(x));
       const none = texts.filter((x) => visaNeed(x) === "none" && !outside(x)), need = texts.filter((x) => visaNeed(x) === "need");
-      if (wantNone && none.length === 1 && need.length) return { text: none[0], why: `it says you need no visa support / sponsorship (${kind === "sponsorship" ? 'Options: sponsorship "No"' : "you are authorized to work in the U.S."}; the other option says you would need it)` };
-      if (wantNeed && need.length === 1 && none.length) return { text: need[0], why: 'it says you need visa support / sponsorship (Options: sponsorship "Yes")' };
+      if (wantNone && none.length === 1 && need.length) return { text: none[0], why: `it says you need no visa support / sponsorship (${kind === "sponsorship" ? 'your profile: sponsorship "No"' : "you are authorized to work in the U.S."}; the other option says you would need it)` };
+      if (wantNeed && need.length === 1 && none.length) return { text: need[0], why: 'it says you need visa support / sponsorship (your profile: sponsorship "Yes")' };
     }
     // You already live where they ask you to relocate: an "I am local / already live there" option, then a plain yes,
     // then "open to relocating"; never a negated one.
@@ -742,7 +692,7 @@
     if (answer === "No") {
       const t = texts.find((x) => /^no\b/.test(norm(x)) && !/\b(but|however|will need|will require|in the future)\b/.test(norm(x))) ||
         texts.find((x) => /^(none|none of (the|these) above|none needed|n a|na|not applicable|does not apply|not required|no sponsorship( needed| required)?|i (do not|dont|will not|wont) (need|require)\b.*|i am a u s citizen|u s citizen|us citizen)$/.test(norm(x)));
-      return t ? { text: t, why: kind === "sponsorship" ? `you don't need sponsorship (Options: sponsorship "No")` : `Options: ${kind} "No"` } : null;
+      return t ? { text: t, why: kind === "sponsorship" ? `you don't need sponsorship (your profile: sponsorship "No")` : `your profile: ${kind} "No"` } : null;
     }
     const NEG = /\b(no|not|non|none|neither|n a|na|outside|other)\b/;
     const ok = texts.filter((t) => t && !NEG.test(norm(t)));
@@ -760,9 +710,9 @@
       const US = "(u s|us|united states|american)";
       const other = (t) => /\bcitizen (of|from)\b/.test(norm(t)) && !new RegExp(`\\bcitizen (of|from) (the )?${US}\\b`).test(norm(t));
       const person = ok.find((t) => new RegExp(`\\b${US} person\\b`).test(norm(t)) && !other(t));
-      if (person) return { text: person, why: "you are a U.S. person (Options)" };
+      if (person) return { text: person, why: "you are a U.S. person (your profile)" };
       const citizen = ok.find((t) => (new RegExp(`\\b${US} citizen\\b|\\bcitizen (of )?(the )?${US}\\b`).test(norm(t)) || /^i am a citizen$/.test(norm(t))) && !other(t));
-      if (citizen) return { text: citizen, why: "you are a U.S. person (Options): the citizen option" };
+      if (citizen) return { text: citizen, why: "you are a U.S. person (your profile): the citizen option" };
       return null;
     }
     return null;
@@ -776,8 +726,6 @@
     list.searches = ["United"];
     return list;
   }
-  // "If your school isn't listed, please enter it here" / "we are always aiming to keep our school list
-  // inclusive": decided after the education step (shared/form.js fillLate), never Claude.
   // Only a box that asks you to ENTER it ("please enter it here", "type / write / provide / specify"), never the school
   // question itself ("Which institution do you attend? If your institution is not listed, please select 'Other'"
   // (2Password) was taken for the box: the box then got your school while the dropdown stayed empty).
@@ -815,8 +763,7 @@
     return fmt.replace(/yyyy/i, String(d.year)).replace(/yy/i, String(d.year).slice(2)).replace(/mm/i, two(d.month)).replace(/dd/i, two(d.day));
   }
 
-  // ---- Earliest start date (Options "Earliest start date", `answers.earliestStart`, YYYY-MM-DD) for start date /
-  // availability questions. Empty = they're yours, as before. A date in the past is never used.
+  // Empty = they're yours, as before. A date in the past is never used.
   const dayNo = (d) => Date.UTC(d.year, d.month - 1, d.day || 1) / 864e5;
   const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
   // Desired pay, from the applicant's own saved yearly range. Undefined = left for them: past or current pay, another
@@ -904,18 +851,18 @@
     const lab = f.label.slice(0, 80);
     if (!d) {
       if (String(p.answers?.earliestStart || "").trim()) say(`start date: your earliest start date ("${p.answers.earliestStart}") isn't a YYYY-MM-DD date; left for you: ${lab}`);
-      else say(`start date / availability: left for you, never sent to Claude: ${lab}`);
+      else say(`start date / availability: left for you: ${lab}`);
       return NEEDS;
     }
     // A cohort / term / session to pick, or a bare "Availability" (it may mean your schedule): not a start date.
     if (START_COHORT.test(L) || /^(what is your )?availability$/.test(L)) {
-      say(`start date / availability: left for you, never sent to Claude (${START_COHORT.test(L) ? "a cohort / term to choose" : "availability may mean your schedule"}, not a start date): ${lab}`);
+      say(`start date / availability: left for you (${START_COHORT.test(L) ? "a cohort / term to choose" : "availability may mean your schedule"}, not a start date): ${lab}`);
       return NEEDS;
     }
     const t = today();
     const days = Math.round(dayNo(d) - dayNo(t));
     if (days < 0) {
-      say(`your earliest start date (${d.raw}) has passed; update it in Options: ${lab}`);
+      say(`your earliest start date (${d.raw}) has passed; update it in your profile: ${lab}`);
       return NEEDS;
     }
     // Asked together with deadlines / timelines ("Do you have any deadlines ...? What is the earliest you would want to
@@ -964,7 +911,7 @@
       say(`start date: ${v} from your earliest start date (${d.raw})`);
       return { value: v, review: true };
     }
-    say(`start date / availability: left for you (a ${f.type} field), never sent to Claude: ${lab}`);
+    say(`start date / availability: left for you (a ${f.type} field): ${lab}`);
     return NEEDS;
   }
 
@@ -998,11 +945,6 @@
     const key = STATE_ABBR[t] ? t : Object.keys(STATE_ABBR).find((k) => STATE_ABBR[k].toLowerCase() === t) || "";
     return key.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()).replace(/\bOf\b/g, "of");
   }
-  // What level of place a location list offers (GlobeQuant: "Where are you currently located?" listed countries, and the
-  // location rule typed "New York" into it, options [] twice): "countries" (2+ options are country names and they're at
-  // least half the list), "states" (3+ US state names), "regions" (Americas / EMEA / APAC / North America / LATAM ...),
-  // else null. Returns { level, steps } with your country's names, your state (name, then abbreviation), or the region
-  // holding your country; the location chooser (shared/form.js) uses it when no accepted name is listed.
   const REGION = /^(the )?(americas|north america|na|amer|emea|apac|asia pacific|latam|latin america|europe|asia|africa|middle east|oceania|us (and|&) canada|united states (and|&) canada|north and south america)$/;
   function placeLevel(texts, p) {
     const ts = (texts || []).map((t) => norm(String(t || ""))).filter((t) => t && !/^(other|none|prefer not|select)/.test(t));
@@ -1016,9 +958,8 @@
     return null;
   }
   // "Have you been a student with GlobeQuant University within the past 12 months?", "Have you attended Lakeview
-  // University?", "Are you a graduate of X College?": like a named employer. The school named against your education
-  // entries (names and aliases, a whole phrase either way): none = No, yours = Yes, blue, never Claude; logged `named
-  // school: "<X>" ...`. Only yes / no questions (choice fields), never a school picker.
+  // University?", "Are you a graduate of X College?": like a named employer. "<X>" ...`. Only yes / no questions
+  // (choice fields), never a school picker.
   const NAMED_SCHOOL = /^(have|are|were|did|do) you\b.*?\b(been a student|been a graduate|studied|attended|attend|enrolled|been enrolled|graduated|a graduate|an alumn\w*|taken (?:a )?course\w*)\b(?: \w+){0,2}?(?: (?:with|at|from|of|in))? (?:the )?(?<school>(?:[a-z0-9&]+ ){0,6}?(?:university|college|institute|school|academy)(?: of (?:[a-z]+ ){0,3}[a-z]+)?)\b/;
   function namedSchoolAnswer(f, p, L) {
     if (!["radio", "dropdown", "checkgroup"].includes(f.type)) return undefined;
@@ -1030,7 +971,7 @@
     const yes = mine.some((n) => n === name || (` ${n} `.includes(` ${name} `) && name.split(" ").length >= 2) || ` ${name} `.includes(` ${n} `));
     if (!namedLogged.has("namedschool|" + f.label)) {
       namedLogged.add("namedschool|" + f.label);
-      dbg(`named school: "${name}" ${yes ? "is your school -> Yes" : "is not in your education -> No"} (blue, never Claude): ${f.label.slice(0, 80)}`);
+      dbg(`named school: "${name}" ${yes ? "is your school -> Yes" : "is not in your education -> No"} (blue): ${f.label.slice(0, 80)}`);
     }
     return meant(f, yes, "named school", yes ? `the applicant attended / is a student of ${name}` : `the applicant has never attended ${name}`);
   }
@@ -1066,8 +1007,6 @@
       if (m === 12 || m === 1) steps.push(`Winter ${y}`);
     }
     steps.push(`Class of ${y}`, y);
-    // Options naming months ("Spring 2027 (January-May)", "Summer 2027 (June or later)", "Fall 2026 (September-
-    // December)"; Dodecal): the one whose year and month range hold the date, before the term-name steps.
     const MON = (w) => MONTH_NAMES.findIndex((n) => n.slice(0, 3).toLowerCase() === String(w || "").slice(0, 3).toLowerCase()) + 1;
     const monRx = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
     const inRange = (t) => {
@@ -1127,7 +1066,7 @@
     }
     return best;
   }
-  // Options "Willing to travel for work" -> a level. "Maximum" is the stored value of "As required" (older backups).
+  // "Maximum" is the stored value of "As required" (older backups).
   const TRAVEL_NAMES = { max: "as required", limits: "with some limits", domestic: "within the country only", no: "no travel" };
   function travelLevel(v) {
     const n = norm(v || "");
@@ -1147,10 +1086,6 @@
     if (/\bas (the )?(role|job|position|business|team) (requires?|needs?)\b|\bas (required|needed)\b|\bany (amount|travel)\b|\bextensive(ly)?\b|\bunlimited\b|\bfrequent(ly)?\b|\bwhatever\b|\b100 ?%|\bfully\b/.test(n)) return "max";
     return "";
   }
-  // The option for the travel level set in Options: "as required" = the highest option offered (travelChoice: an "as the
-  // role requires" option, else the largest percentage / word), the others the option that says the same, Yes on a
-  // yes / no list (No for "no travel", and for "within the country only" when the question is about international
-  // travel). null = none says it (left for you).
   function travelPick(texts, level, label = "") {
     const list = (texts || []).map(String);
     const yn = (w) => list.find((t) => new RegExp(`^${w}\\b`, "i").test(norm(t)));
@@ -1178,7 +1113,7 @@
   // anything else ("working in ML", "in the trading domain") makes it a domain question, which is yours.
   const TOTAL_FILLER = new Set("do you have had in total overall so far till to date years year months month and or please mention the number of currently approximately roughly approx yrs enter your".split(" "));
   const onlyFiller = (rest) => String(rest || "").split(/\s+/).filter(Boolean).every((w) => TOTAL_FILLER.has(w));
-  // A work-history entry's type: Options (`type`: full-time / part-time / internship / fellowship / academic), else its title.
+  // A work-history entry's type:
   function jobType(x) {
     const t = String(x.type || "").trim().toLowerCase();
     if (t) return t;
@@ -1418,12 +1353,6 @@
     }
     return "";
   }
-  // The specific meaning "you live in / commute to <your city>" as an option chooser (Kestrel, Ashby: "Are you based in
-  // New York City or Washington, DC? If not, would you relocate?" [I live in or commute to NYC today, I live in or
-  // commute to DC today, I'd relocate to NYC, ...]: the residence rule decided you live in NYC and passed a bare "Yes";
-  // the Claude mapping picked "I'd relocate to either city"). The option naming your city with live / commute / based
-  // wording, never a relocation or negated one, with no Claude call; `not` = options that contradict the meaning (a
-  // relocation option), rejected if the meaning mapper ever picks one.
   const LIVE_WORDING = /\b(live|lives|living|reside|resides|residing|based|located|local|commute|commuting|currently in|i m in|i am in|already in|already there)\b/;
   const RELOC_WORDING = /\b(relocat\w*|move|moving|willing to)\b/;
   const NEG_WORDING = /\b(not|never|no|neither|none)\b/;
@@ -1463,25 +1392,21 @@
     }
     return "";
   }
-  // Open-ended prompts (drafted, shared/main.js), on the normalized label: "Tell me / us about ...", "Describe a
-  // project ...", "Walk us through ...", "a side / personal project you worked on".
-  // A single-line box whose label asks for a link, not for prose ("Link to something you built", "Project URL",
-  // "Portfolio link"; not "Tell us about a project and share a link", not textareas). Used by the link rule and by
-  // draft routing (never drafted) and learning (never learned).
-  // A portfolio is a link only when the label asks for one ("Portfolio", "Portfolio URL", "Link to your portfolio",
-  // "Website / Portfolio"), never the bare word: "Have you interviewed with X, its affiliates or any of its portfolio
-  // companies?" was taken for a link field (the same pattern as shared/learnrules.js PORTFOLIO_LINK).
+  // "Tell me / us about ...", "Describe a project ...", "Walk us through ...", "a side / personal project you worked
+  // on". A single-line box whose label asks for a link, not for prose ("Link to something you built", "Project URL",
+  // "Portfolio link"; not "Tell us about a project and share a link", not textareas). A portfolio is a link only when
+  // the label asks for one ("Portfolio", "Portfolio URL", "Link to your portfolio", "Website / Portfolio"), never the
+  // bare word:
   const PORTFOLIO_LINK = /\bportfolio (url|urls|link|links|website|site|page|address)\b|\blinks? to (your |a |an |my )?(online |personal |design |professional )?portfolio\b|^(your |online |personal |design |professional )?portfolio( optional)?$|\bshare (your |a )?(online |personal |design )?portfolio\b|\b(website|personal site) (or |and )?portfolio\b|\bportfolio (or |and )?(website|personal site)\b/;
   const LINK_WORDS = new RegExp(/\b(link|links|url|urls|website|github|git hub|repo|repository|demo)\b/.source + "|" + PORTFOLIO_LINK.source);
   const PROSE_ASK = /^(please )?(tell|describe|explain|walk|talk|share (your|a|some|more)|why|how|what (is|are|was|were|did|do|does|would|excites)|in (a few|one|two|\d+) (sentences|words))\b|\b(in|with) (a few|one|two|\d+) sentences\b/;
   const isLinkBox = (f) => (f.type === "text" || f.ctrl?.type === "url") && f.type !== "textarea" && LINK_WORDS.test(norm(f.label || "")) && !PROSE_ASK.test(norm(f.label || "")) && norm(f.label || "").length <= 120;
   // Not "Share your LinkedIn URL" (a link field).
   const OPEN_PROMPT = /^(please )?(tell (me|us) about|describe|walk (me|us) through|talk (to us )?about)\b|\b(side|personal|hobby|passion) projects?\b|\ba project (you|that you|youve|you ve)\b|\bprojects? you (worked on|built|are proud of|re proud of|have built|created|made)\b|\bsomething you (built|made|created|shipped)\b/;
-  // A how-did-you-hear answer that is only a category (its "Please specify" follow-up gets the free text).
-  // A follow-up about the person who referred you ("Is the referrer aware they are being cited as a referral source?",
-  // "Referrer's name", "Relationship to referrer"): never the how-did-you-hear question, though it says "source". The same
-  // pattern as shared/learnrules.js REFERRER_Q. REFERRED_Q: the referral question itself ("Were you referred by a current
-  // employee?").
+  // A how-did-you-hear answer that is only a category (its "Please specify" follow-up gets the free text). A follow-up
+  // about the person who referred you ("Is the referrer aware they are being cited as a referral source?", "Referrer's
+  // name", "Relationship to referrer"): never the how-did-you-hear question, though it says "source". REFERRED_Q: the
+  // referral question itself ("Were you referred by a current employee?").
   const REFERRER_Q = /\b(is|was|are|were) (the |your )?(referrers?|referring (employee|person))\b.{0,40}\b(aware|know|knows|informed|notified)\b|\b(does|did) (the |your )?(referrer|referring (employee|person)) know\b|\breferrers?( s)? (full )?name\b|\bname of (the |your )?(referrer|referring (employee|person))\b|\brelationship (to|with) (the |your )?(referrer|referring (employee|person))\b|\b(referrer|referring employee) (is |was )?(aware|consent|consents|knows?)\b/;
   const REFERRED_Q = /\b(were|have) you (been )?referred\b|\breferred by (a |an |any )?(current )?(employee|someone|anyone)\b|\b(did|has) (an? |any )?(current )?(employee|someone|anyone) refer(red)? you\b|^(employee )?referral( yes no)?$|\bemployee referral\b/;
   const HEAR_CATEGORY = /^(job boards?|job board other|social (media|networks?)|websites?|company website|internet|internet job boards?|online|other|search engines?)$/;
@@ -1493,9 +1418,6 @@
     }
     return "";
   }
-  // Race preference list -> a ranked choice over the options: an exact option first (in preference
-  // order), then an option containing a preference as a whole phrase, but never a more specific
-  // subgroup the list doesn't name ("East Asian", "Southeast Asian", "Central Asian" for "Asian").
   const SUBGROUP = /\b(east|eastern|southeast|south east|southeastern|central|west|western|north|northern|south|southern)\s+(asian|asia)\b|\b(asian|asia)\s+(east|southeast|central|west|western|north|northern|south|southern)\b/;
   function raceChoice(prefs) {
     return (texts) => {
@@ -1533,8 +1455,6 @@
   // in the label, so "18 or older" keeps its 18), dropped before the rules run: Lexidos numbers its questions,
   // and rules anchored on "are you ..." missed them.
   const unnumbered = (f) => (/^\s*(q(uestion)?\s*)?\d{1,2}[a-z]?\s*[.):]\s+/i.test(f.label || "") ? norm(String(f.label).replace(/^\s*(q(uestion)?\s*)?\d{1,2}[a-z]?\s*[.):]\s+/i, "")) : f.nl);
-  // Yes / no rules only answer yes / no questions (see openEndedAsk): a rule's Yes / No (or "Yes, ..." / "No, ..." text)
-  // for an open-ended text box or textarea is dropped, logged, and the question goes the open-ended way (a draft).
   function profileValue(f, p, ctx = {}) {
     const r = profileValueRules(f, p, ctx);
     if (r === undefined || r === SKIP || r === NEEDS || r === ATTEST || !openEndedAsk(f)) return r;
@@ -1569,11 +1489,6 @@
     return "";
   }
   function profileValueRules(f, p, ctx = {}) {
-    // EEO / self-ID choice questions go to their rules first, by the QUESTION, before compensation, legal and the
-    // other never-Claude rules (Lever: "If you believe you belong to any of the categories of protected veterans
-    // listed below, please indicate by making the appropriate selection." carried the legal definitions, "entitled to
-    // compensation" among them, and was "compensation: left for you"). The label's question first; the description
-    // only when the label is a short title that names none. The rules then see the question alone.
     if (!f.eeoHead && ["radio", "dropdown", "checkgroup"].includes(f.type)) {
       const head = questionHead(f.label);
       let kind = eeoKindOf(norm(head)), from = "the question";
@@ -1607,17 +1522,13 @@
     const e = p.eeo || {};
     // Contact/address rules only apply to short labels, so "Please state your salary..." doesn't get "New York".
     const S = (rx) => L.length <= 40 && T(rx);
-    // The label with its parenthetical hint set aside ("Email (Please do not use an .edu email address)", Steadfast: over
-    // 40 characters, so the email rule missed it and it went to Claude). Contact fields only (name, email, phone).
+    // Contact fields only (name, email, phone).
     const LP = norm(String(f.label || "").replace(/\([^)]*\)/g, " ").replace(/[*✱]/g, " "));
     const SC = (rx) => S(rx) || (LP.length <= 40 && LP.length < L.length && rx.test(LP));
     const M = (rx) => L.length <= 70 && f.type !== "radio" && f.type !== "dropdown" && T(rx);
     // Fixed answers (previous worker, work auth, sponsorship, 18+, relocate, citizen, US person,
     // clearance) always get the blue double-check outline, on every page. Blank stays blank.
     const FIX = (v) => (v == null || v === "" ? v : { value: v, review: true });
-    // A fixed "Yes" on a choice field whose options may not include Yes (Similis: work authorization as
-    // [United States, Singapore, No, N.A.]): the field carries a chooser that AAF.setField asks only when
-    // "Yes" itself can't be selected (shared/core.js).
     // Also a fixed "No" (sponsorship as visa types [J1, F1, None, Other]: "None").
     const FIXYES = (v, kind) => {
       if ((v === "Yes" || v === "No") && ["radio", "dropdown", "checkgroup"].includes(f.type)) f.yesAlt = { what: kind, for: v, choose: (texts) => yesOption(kind, texts, p, v), detail: FIX_DETAIL[kind]?.[v] || "", not: contraFor(kind, v) };
@@ -1630,7 +1541,6 @@
     if (f.notMine) return SKIP;
     // The cover letter written for this job, in a text box.
     if (["text", "textarea"].includes(f.type) && /^(your )?cover letter( text)?( optional)?$/.test(L) && p.coverText) return FIX(AAF.literal ? AAF.literal(p.coverText) : p.coverText);
-    // What the applicant told Jobzeta, for questions answered from the form's own options (shared/answers.js).
     {
       const said = AAF.savedAnswer?.(L, f.type, a, f.type === "checkgroup" ? AAF.choiceOptions(f.c, "checkbox").map((o) => o.text) : null);
       if (said?.missing) (AAF.run.unsaid ??= new Set()).add(said.missing);
@@ -1640,21 +1550,20 @@
       if (said?.missing && !said.orElse) return NEEDS;
     }
 
-    // Conditional follow-ups ("If yes, when did you graduate?", "If you graduated, enter the year",
-    // "Select HM Business Unit if actively or formerly employed", fields of an "If Yes, please provide level
-    // and issuer" group, the military / government service details group, an employee badge number, the
-    // vendor company): only for someone whose answer above was yes. Never filled, never sent to Claude or
-    // drafted; yellow only when required. First, because they never fill anything (iCIMS HMSY: "If Yes,
-    // when did you graduate?" would otherwise get the expected graduation date).
+    // Conditional follow-ups ("If yes, when did you graduate?", "If you graduated, enter the year", "Select HM Business
+    // Unit if actively or formerly employed", fields of an "If Yes, please provide level and issuer" group, the
+    // military / government service details group, an employee badge number, the vendor company): only for someone
+    // whose answer above was yes. First, because they never fill anything (iCIMS HMSY: "If Yes, when did you graduate?"
+    // would otherwise get the expected graduation date).
     const sec = norm(f.section || "");
-    // Follow-ups to a question answered No on this form (Halvard / Wrenford, embedded Greenhouse: "If yes, please provide
-    // your <company> employment details", "If Yes, please provide the name of the current ... employee", "If you replied
-    // yes to the question above, please provide details of non-compete ..."; and about a referrer: "Is the referrer aware
-    // they are being cited as a referral source?" got the how-did-you-hear list). The question they follow: for a
-    // referrer follow-up the nearest referral question above ("Were you referred by an employee?"), else the nearest
-    // choice field above that isn't itself a follow-up. Answered No (by a rule or by you): a required text box gets
-    // "N/A" (blue), an optional one stays blank, a choice field takes an N/A option when it has one; answered Yes or not
-    // yet = left for you, as before. Never learned for you, never Claude.
+    // Follow-ups to a question answered No on this form (Halvard / Wrenford, embedded Greenhouse: "If yes, please
+    // provide your <company> employment details", "If Yes, please provide the name of the current ... employee", "If
+    // you replied yes to the question above, please provide details of non-compete ..."; and about a referrer: "Is the
+    // referrer aware they are being cited as a referral source?" got the how-did-you-hear list). The question they
+    // follow: for a referrer follow-up the nearest referral question above ("Were you referred by an employee?"), else
+    // the nearest choice field above that isn't itself a follow-up. Answered No (by a rule or by you): a required text
+    // box gets "N/A" (blue), an optional one stays blank, a choice field takes an N/A option when it has one; answered
+    // Yes or not yet = left for you, as before.
     const YES_FOLLOW = /^if (yes|so)\b|^if you (answered|replied|responded|selected|chose|said|checked|indicated) (with )?yes\b/;
     const isReferrer = REFERRER_Q.test(L);
     const followsYes = YES_FOLLOW.test(L) || YES_FOLLOW.test(sec);
@@ -1712,28 +1621,22 @@
       }
       return f.required ? NEEDS : SKIP;
     }
-    // Referral follow-ups ("If you were referred to this role by a Vellum employee, please write their name",
-    // "Who referred you?", "Name of the employee who referred you"): blank (yellow when required), never
-    // Claude. Vellum's went to Claude.
     if (/^if you (were|have been|are being|was) referred\b|\breferr(ed|al|er)\b.{0,80}\b(their|employees?|referrers?|persons?) (full )?name\b|\bname of (the |your )?(referrer|employee|person) who referred\b|\bwho referred you\b/.test(L)) {
       if (!namedLogged.has("referral|" + f.label)) {
         namedLogged.add("referral|" + f.label);
-        dbg(`referral follow-up: left ${f.required ? "for you" : "blank"}, never sent to Claude: ${f.label.slice(0, 80)}`);
+        dbg(`referral follow-up: left ${f.required ? "for you" : "blank"}: ${f.label.slice(0, 80)}`);
       }
       return f.required ? NEEDS : SKIP;
     }
     // Named-employer questions first: a fact from the work history, not an attestation.
     const school = namedSchoolAnswer(f, p, L);
     if (school !== undefined) return school;
-    // "Have you previously applied to X?" is not employment: no rule here; your learned answer for that company, else
-    // yellow, never Claude (learning.js `noClaudeWhy`, "previous application").
-    if (globalThis.AAF_LEARN_RULES?.APPLIED_BEFORE.test(L)) return undefined;
-    // Class year (Ridgeway: "What year are you currently in?"): computed, blue, never the classifier or Claude.
+    if (globalThis.AAF_QUESTION_RULES?.APPLIED_BEFORE.test(L)) return undefined;
     if (CLASS_YEAR_Q.test(L) && ["radio", "dropdown", "checkgroup", "text"].includes(f.type)) {
       const c = classYearChoice(p);
       if (!namedLogged.has("classyear|" + f.label)) {
         namedLogged.add("classyear|" + f.label);
-        dbg("class year: " + (!c ? "no expected graduation date in Options, left for you" : c.none ? c.none + ", left for you" : c.what + " (blue)") + ": " + f.label.slice(0, 80));
+        dbg("class year: " + (!c ? "no expected graduation date in your profile, left for you" : c.none ? c.none + ", left for you" : c.what + " (blue)") + ": " + f.label.slice(0, 80));
       }
       if (!c || c.none) return NEEDS;
       if (f.type === "text") return FIX(["Senior", "Junior", "Sophomore", "Freshman"][c.left] || "");
@@ -1742,26 +1645,16 @@
     // The exact reply a question asks for ("If you are 18 years of age or older, please reply N/A", "If not, please reply
     // N/A", "enter None", "type 0"): used as is, never a sentence (Steadfast: "No, I have no employment restrictions.").
     const exact = exactReply(f.label);
-    // Work permits for minors ("If you are under 18 years of age, can you furnish a work permit if required? If you are
-    // 18 years of age or older, please reply N/A."; Steadfast: the work-authorization rule answered Yes): never work
-    // authorization. The condition first: 18 or older (Options) = the reply it names (N/A); under 18 or not set = yours.
-    // Only minor wording counts (under 18 / the age of, a minor, "if you are 18 or older, reply N/A"): "work permit"
-    // alone is no minors question (BlackRidge: "Will you need to obtain, renew, extend or transfer a visa or work permit
-    // ..." got N/A, which matched no option; it's sponsorship).
     const MINOR_Q = /\b(under|younger than) (the age of )?(18|eighteen)\b|\bunder the age of\b|\b(if you are|are you|as) a minor\b|\bminors\b|\bif you are (18|eighteen)( years( of age)?)? or older\b.{0,40}\b(reply|enter|type|select|answer|write|put)\b/;
     if (!off("minors") && MINOR_Q.test(L)) {
       const adult = a.over18 === "Yes";
       if (!namedLogged.has("minor|" + f.label)) {
         namedLogged.add("minor|" + f.label);
-        dbg("question for minors (" + (/work permit|working papers/.test(L) ? "work permit" : "under 18") + ", not work authorization): " + (adult ? "you are 18 or older (Options) -> " + (exact ? '"' + exact + '", the reply it asks for' : "N/A") + " (blue)" : "18 or older is not Yes in Options, left for you") + ": " + f.label.slice(0, 80));
+        dbg("question for minors (" + (/work permit|working papers/.test(L) ? "work permit" : "under 18") + ", not work authorization): " + (adult ? "you are 18 or older (your profile) -> " + (exact ? '"' + exact + '", the reply it asks for' : "N/A") + " (blue)" : "18 or older is not Yes in your profile, left for you") + ": " + f.label.slice(0, 80));
       }
       if (!adult) return NEEDS;
       return ruled("minors", FIX(exact || "N/A"));
     }
-    // Non-disclosure / confidentiality / non-solicitation / non-compete agreements to explain ("If you are subject to a
-    // non-disclosure agreement, non-solicitation agreement ... please explain. If not, please reply N/A."): yours, from
-    // Options "Restrictive agreements (NDA, non-compete, non-solicit)" (`answers.restrictiveAgreements`, blank by default =
-    // left for you). "None" = the reply the question names (N/A), else "No"; anything else = your text (a yes / no: Yes).
     if (NDA_Q.test(L) && ["text", "textarea", "radio", "dropdown", "checkgroup"].includes(f.type)) {
       const v = String(a.restrictiveAgreements || "").trim();
       const none = /^(none|no|n ?a|not applicable)$/i.test(norm(v));
@@ -1770,15 +1663,11 @@
       if (ans === "Yes" || ans === "No") MEANT(ans === "Yes", "restrictive agreements", ans === "Yes" ? `the applicant is bound by a restrictive agreement (${v})` : "the applicant has no non-disclosure, non-solicit or non-compete agreement");
       if (!namedLogged.has("nda|" + f.label)) {
         namedLogged.add("nda|" + f.label);
-        dbg("restrictive agreements (NDA / non-solicit / non-compete): " + (!v ? "not set in Options, left for you (never Claude)" : (none ? "none in Options" : '"' + v.slice(0, 60) + '" in Options') + ' -> "' + String(ans).slice(0, 60) + '"' + (none && exact ? " (the reply the question asks for)" : "") + " (blue)") + ": " + f.label.slice(0, 80));
+        dbg("restrictive agreements (NDA / non-solicit / non-compete): " + (!v ? "not set in your profile, left for you" : (none ? "none in your profile" : '"' + v.slice(0, 60) + '" in your profile') + ' -> "' + String(ans).slice(0, 60) + '"' + (none && exact ? " (the reply the question asks for)" : "") + " (blue)") + ": " + f.label.slice(0, 80));
       }
       return ans ? FIX(ans) : NEEDS;
     }
-    // "How many companies / employers have you worked for?": the distinct employers in your work history (experiences +
-    // previous employers, the same company once), blue, never learned. A qualified count ("since graduating", "in the
-    // past 5 years", "full-time", "excluding internships") is never computed: your learned answer for that exact
-    // qualifier (learning.js `findLearnedFor`), else yellow, never Claude.
-    const LRC = globalThis.AAF_LEARN_RULES;
+    const LRC = globalThis.AAF_QUESTION_RULES;
     if (LRC?.COUNT_EMPLOYERS.test(L) && ["radio", "dropdown", "checkgroup", "text"].includes(f.type)) {
       if (LRC.countQualifier(L)) return undefined;
       const seen = [];
@@ -1792,58 +1681,40 @@
     }
     const named = namedEmployerAnswer(f, p);
     if (named !== undefined) return named;
-    // Willingness to work on government / defense projects (Kestrel: "Are you open to contributing to projects across all
-    // levels of government, including federal?" was classified military / government history and got your "never
-    // employed by government" No): a preference, not employment history. Options "Open to government / defense
-    // projects" (`answers.govProjects`, Yes / No / blank); blank = yellow, never Claude, never learned.
     if (GOV_PROJECTS.test(L) && !GOV_KINDS.some(([, , re]) => re.test(L))) {
       const v = String(a.govProjects || "").trim();
       if (!namedLogged.has("govproj|" + f.label)) {
         namedLogged.add("govproj|" + f.label);
-        dbg(`government / defense projects (willingness, not employment history): ${v ? `Options "${v}" (blue)` : "not set in Options, left for you (never Claude)"}: ${f.label.slice(0, 80)}`);
+        dbg(`government / defense projects (willingness, not employment history): ${v ? `"${v}" (blue)` : "not set in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
       return v ? FIX(f.type === "checkbox" ? v === "Yes" : v) : NEEDS;
     }
     const gov = govHistoryAnswer(f, p);
     if (gov !== undefined) return gov;
     if (GOV_ATTEST.test(L)) return ATTEST;
-    // Notice period for the current employer ("What is your notice period?", "How much notice do you need to
-    // give?"): Options "Notice period for current employer" (blank = left for you), blue, never Claude, never learned.
-    // Only questions mainly about notice: one asking about employment restrictions / a non-compete / garden leave that
-    // lists a notice period among its examples ("Do you have any employment restrictions (e.g., non-compete, garden
-    // leave, or notice period) we should be aware of?", Larkmoor, Gem: "notice period: not set in Options") is the
-    // restrictions rule's, below.
     const restrictionAsk = RESTRICTION_Q.test(L);
-    if (globalThis.AAF_LEARN_RULES?.NOTICE_Q.test(L) && !/^if\b/.test(L) && !restrictionAsk) {
+    if (globalThis.AAF_QUESTION_RULES?.NOTICE_Q.test(L) && !/^if\b/.test(L) && !restrictionAsk) {
       const np = a.noticePeriod?.trim();
       if (!namedLogged.has("notice|" + f.label)) {
         namedLogged.add("notice|" + f.label);
-        dbg(`notice period: ${np ? `"${np}" from Options (blue)` : "not set in Options, left for you"}: ${f.label.slice(0, 80)}`);
+        dbg(`notice period: ${np ? `"${np}" from your profile (blue)` : "not set in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!np) return NEEDS;
       return FIX(f.type === "checkbox" ? undefined : np);
     }
-    // Start date / availability ("desired start date", "when can you start", "earliest start date", notice period): always
-    // yellow, never a learned answer or Claude (dates go stale; only the user knows). AVAILABILITY_Q is in
-    // shared/learning.js (and background.js, for the learned-answer purge).
-    // With Options "Earliest start date" set, they're answered from it (`startAnswer`, blue; a question that also asks
-    // about deadlines yellow; a passed date or a vague question left for you).
     if (AAF.AVAILABILITY_Q?.test(L) && !restrictionAsk) {
-      // Empty in Options: as before (logged once per question).
       if (!String(p.answers?.earliestStart || "").trim()) {
         if (!namedLogged.has("avail|" + f.label)) {
           namedLogged.add("avail|" + f.label);
-          dbg(`start date / availability: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+          dbg(`start date / availability: left for you: ${f.label.slice(0, 80)}`);
         }
         return NEEDS;
       }
       return startAnswer(f, p, L);
     }
-    // Compensation ("salary expectations", "desired / expected salary / pay / compensation", "hourly rate", "salary
-    // range"): always yours, like the start date: yellow, never a learned answer, Claude or a draft. Not single
-    // checkboxes or notices ("I have read the pay transparency notice": the notice rule's).
-    // Never a veteran / disability question (its legal text says "entitled to compensation").
-    if (globalThis.AAF_LEARN_RULES?.COMPENSATION_Q.test(L) && f.type !== "checkbox" && !/^(Veteran|Disability) status$/.test(eeoKindOf(norm(questionHead(f.label)))) && !(/\b(notice|transparency|policy|disclosure)\b/.test(L) && /\b(acknowledge|have read|i understand|i agree|i confirm|have reviewed)\b/.test(L))) {
+    // Not single checkboxes or notices ("I have read the pay transparency notice": the notice rule's). Never a veteran
+    // / disability question (its legal text says "entitled to compensation").
+    if (globalThis.AAF_QUESTION_RULES?.COMPENSATION_Q.test(L) && f.type !== "checkbox" && !/^(Veteran|Disability) status$/.test(eeoKindOf(norm(questionHead(f.label)))) && !(/\b(notice|transparency|policy|disclosure)\b/.test(L) && /\b(acknowledge|have read|i understand|i agree|i confirm|have reviewed)\b/.test(L))) {
       const paid = payAnswer(f, a.pay, L);
       if (paid !== undefined) {
         if (!namedLogged.has("comp|" + f.label)) {
@@ -1854,15 +1725,15 @@
       }
       if (!namedLogged.has("comp|" + f.label)) {
         namedLogged.add("comp|" + f.label);
-        dbg(`compensation: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+        dbg(`compensation: left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
 
     // Gating questions that reveal the education / work blocks (Melodex: "Do you have a university degree, or are you
     // studying for one?", "Do you have work experience, including internships?"): profile facts, answered in the first
-    // pass so the blocks appear before the main fill. Yes when the profile has an entry (a plain "Do you have a degree?"
-    // only once you've graduated); otherwise left for you. Blue, never Claude.
+    // pass so the blocks appear before the main fill. Yes when the profile has an entry (a plain "Do you have a
+    // degree?" only once you've graduated); otherwise left for you.
     const choiceType = ["radio", "dropdown", "checkbox", "checkgroup"].includes(f.type);
     if (choiceType && /^(do you have|have you (got|completed|earned|obtained))( a| any)? (university |college |undergraduate |bachelor s |higher education |academic )?degree\b(?! in\b)/.test(L)) {
       const edu = (p.education || []).filter((x) => x.school);
@@ -1884,7 +1755,7 @@
       return n ? MEANT(true, "work experience question", "the applicant has work experience (internships included)") : NEEDS;
     }
     // "Add another company?", "Would you like to add a second degree?": Yes only when the profile has more entries than
-    // the form shows blocks for (the revealed block is then filled from the next entry); otherwise No. Blue, never Claude.
+    // the form shows blocks for (the revealed block is then filled from the next entry); otherwise No.
     const addMore = choiceType && L.match(/^(do you want to |would you like to |do you have |)?(add|include)? ?(another|a second|an additional|more|a 2nd) (company|employer|job|role|position|work experience|experience|internship|degree|school|education|university|qualification)\b/);
     if (addMore) {
       const isEdu = /degree|school|education|university|qualification/.test(addMore[4]);
@@ -1899,13 +1770,12 @@
       return MEANT(yes, "add another", yes ? "the applicant has another entry to add" : "the applicant has no more entries to add");
     }
     // Employment type ("Employment type", "Are you looking for a full-time role or an internship?", "Type of position":
-    // Full-time / Internship / Contract / Open to both): Options "Employment type preference" (`answers.employmentType`),
-    // with its usual wordings as ordered steps. Blank = left for you; never Claude.
+    // Full-time / Internship / Contract / Open to both):
     if ((choiceType || f.type === "text") && L.length <= 160 && (/\b(employment|job|position|contract|engagement) type\b|\btype of (employment|position|contract|engagement|job|opportunity|role you are looking for)\b/.test(L) || /\b(full time|part time|internship|contract|freelance)\b.{0,50}\b(or|vs)\b.{0,50}\b(full time|part time|internship|contract|freelance)\b/.test(L))) {
       const pref = (a.employmentType || "").trim();
       if (!namedLogged.has("emptype|" + f.label)) {
         namedLogged.add("emptype|" + f.label);
-        dbg(`employment type: ${pref ? `"${pref}" from Options (blue)` : "Employment type preference not set in Options, left for you (never Claude)"}: ${f.label.slice(0, 80)}`);
+        dbg(`employment type: ${pref ? `"${pref}" from your profile (blue)` : "Employment type preference not set in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!pref) return NEEDS;
       const WORDS = {
@@ -1917,53 +1787,36 @@
       const steps = WORDS[pref] || [[pref]];
       return FIX(f.type === "text" ? pref : { steps, what: "employment type" });
     }
-    // Outside activities to disclose ("Are you currently engaged in side businesses, board positions, ... academic
-    // commitments ... while employed? If yes, provide details"; Claude answered Yes): yours, never Claude, never a
-    // guess. Left for you. Not a relationships question that also lists outside interests (BlackRidge: "Do you have a
-    // Personal Relationship with a current BlackRidge employee ..." was logged as an outside activity): relationships
-    // take it (your learned answer for that company, else yellow; never Claude).
-    if (!globalThis.AAF_LEARN_RULES?.RELATIONSHIP_Q.test(L) && /\b(side (business(es)?|hustles?|projects? for (pay|compensation))|outside (business(es)?|employment|activities|interests|work)|board (positions?|seats?|memberships?|of directors)|other (employment|business(es)?|commitments|jobs?)|second(ary)? (job|employment)|moonlighting|consulting (engagements?|work|arrangements?)|academic commitments?|advisory (roles?|positions?)|financial interests?)\b/.test(L) &&
+    if (!globalThis.AAF_QUESTION_RULES?.RELATIONSHIP_Q.test(L) && /\b(side (business(es)?|hustles?|projects? for (pay|compensation))|outside (business(es)?|employment|activities|interests|work)|board (positions?|seats?|memberships?|of directors)|other (employment|business(es)?|commitments|jobs?)|second(ary)? (job|employment)|moonlighting|consulting (engagements?|work|arrangements?)|academic commitments?|advisory (roles?|positions?)|financial interests?)\b/.test(L) &&
       /\b(currently|while|during|engaged|involved|hold|have|any|disclose|provide details)\b/.test(L)) {
       if (!namedLogged.has("disclose|" + f.label)) {
         namedLogged.add("disclose|" + f.label);
-        dbg(`disclosure (outside activities): left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+        dbg(`disclosure (outside activities): left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
-    // "How many prior internships have you had / completed?" (Nimbus): your experiences whose title says Intern /
-    // Internship, the current one included unless Options "Count a current internship as prior" is No. Choice
-    // fields: the option whose count / range holds it (0 / 1 / 2 / 3+, "None", "1-2", "3 or more"); text: the
-    // number. Blue, never Claude.
+    // "How many prior internships have you had / completed?" Choice fields: the option whose count / range holds it (0
+    // / 1 / 2 / 3+, "None", "1-2", "3 or more"); text: the number.
     if (/\bhow many\b( \w+){0,3} internships?\b|\bnumber of( \w+){0,2} internships?\b/.test(L) && ["radio", "dropdown", "checkgroup", "text"].includes(f.type)) {
       const withCurrent = a.countCurrentIntern !== "No";
       const ints = (p.experiences || []).filter((x) => /\bintern(ship)?\b/i.test(x.title || "") && (withCurrent || !x.current));
       if (!namedLogged.has("interns|" + f.label)) {
         namedLogged.add("interns|" + f.label);
-        dbg(`internships: ${ints.length} (${ints.map((x) => `${x.title} at ${x.company}${x.current ? ", current" : ""}`).join("; ") || "no Intern titles in your experiences"}${withCurrent ? "" : "; a current one not counted (Options)"}) (blue): ${f.label.slice(0, 80)}`);
+        dbg(`internships: ${ints.length} (${ints.map((x) => `${x.title} at ${x.company}${x.current ? ", current" : ""}`).join("; ") || "no Intern titles in your experiences"}${withCurrent ? "" : "; a current one not counted (your profile)"}) (blue): ${f.label.slice(0, 80)}`);
       }
       if (f.type === "text") return FIX(String(ints.length));
       return FIX({ choose: countChoice(ints.length), text: String(ints.length), what: "internships" });
     }
-    // Role / team interests ("What type of engineering role are you interested in?", "Which teams interest you?";
-    // choice fields): the areas checked in Options "Role interests", mapped onto this form's options (shared/
-    // prefmap.js: the synonym map, then Haiku for options it can't place). Blue; nothing checked = left for you.
-    // Never learned, never the regular Claude call.
-    if (globalThis.AAF_LEARN_RULES?.ROLE_INTEREST_Q?.test(L) && !/\b(office|location|city|shift|schedule)\b/.test(L) && ["checkgroup", "radio", "dropdown"].includes(f.type)) {
+    // Blue; nothing checked = left for you.
+    if (globalThis.AAF_QUESTION_RULES?.ROLE_INTEREST_Q?.test(L) && !/\b(office|location|city|shift|schedule)\b/.test(L) && ["checkgroup", "radio", "dropdown"].includes(f.type)) {
       const areas = (Array.isArray(p.roleInterests) ? p.roleInterests : []).filter(Boolean);
       if (!namedLogged.has("roles|" + f.label)) {
         namedLogged.add("roles|" + f.label);
-        dbg(`role interests: ${areas.length ? `your areas ${show(areas)} (Options), blue` : "nothing checked in Options, left for you (never Claude)"}: ${f.label.slice(0, 80)}`);
+        dbg(`role interests: ${areas.length ? `your areas ${show(areas)} (your profile), blue` : "nothing checked in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!areas.length) return NEEDS;
       return FIX({ prefMap: { areas, what: "role interests" } });
     }
-    // Citizenship of OTHER countries (Saleshub, export control: "Are you a citizen, national or permanent resident of
-    // Iran, Cuba, North Korea or Syria?" went to Claude, which said Yes; with "export control" in the label the
-    // U.S.-person rule said Yes). Checked before every citizenship / work-authorization / U.S.-person rule, which may
-    // only say Yes when the named country is yours: a question naming countries, none of them the United States, is
-    // decided here. Any embargoed country named (Iran, Cuba, North Korea, Syria, Crimea, ...) and Options "US citizen"
-    // = Yes with a U.S. address: No (blue), never Claude. Other countries only ("Are you a citizen of Canada?"): left
-    // for you (you might hold a second citizenship), never Claude. Naming the United States: the usual rules.
     const otherCountries = ["radio", "dropdown", "checkgroup", "text"].includes(f.type) ? namedCountries(L) : [];
     // Not when the question itself is about U.S. status ("Are you a U.S. person (not a citizen of Iran ...)?").
     if (otherCountries.length && !otherCountries.some((c) => US_NAME.test(c)) && !/\b(u s|us) (person|citizen)s?\b|\bcitizens? of the (united states|u s)\b/.test(L)) {
@@ -1972,42 +1825,33 @@
       const no = embargo.length && a.citizen === "Yes" && homeUS;
       if (!namedLogged.has("othercountry|" + f.label)) {
         namedLogged.add("othercountry|" + f.label);
-        dbg(`citizenship of other countries: asks about [${otherCountries.join(", ")}]${embargo.length ? " (embargoed)" : ""}; ${no ? "you are a U.S. citizen with a U.S. address (Options) -> No (blue)" : embargo.length ? `US citizen "${a.citizen || "not set"}", country "${p.country || "not set"}" in Options: left for you` : "not your country; left for you (never the U.S. citizenship answer, never Claude)"}: ${f.label.slice(0, 80)}`);
+        dbg(`citizenship of other countries: asks about [${otherCountries.join(", ")}]${embargo.length ? " (embargoed)" : ""}; ${no ? "you are a U.S. citizen with a U.S. address (your profile) -> No (blue)" : embargo.length ? `US citizen "${a.citizen || "not set"}", country "${p.country || "not set"}" in your profile: left for you` : "not your country; left for you (never the U.S. citizenship answer)"}: ${f.label.slice(0, 80)}`);
       }
       return no ? MEANT(false, "citizenship of other countries", "the applicant is a U.S. citizen only, not a citizen, national or resident of any of the listed countries") : NEEDS;
     }
-    // Informational notices about hiring to acknowledge (Saleshub: "I understand that upon employment, proof of
-    // legal right to work in the US and completion of an I-9 form will be required." was left yellow as an
-    // attestation): like a candidate notice, the acknowledging option (checkbox checked), blue, never Claude. Only
-    // statements ("I understand / acknowledge ...", "Please note ...", "Upon employment ...") about I-9 / E-Verify /
-    // proof of the right to work; true attestations (your answers are truthful, debarment, post-government
-    // restrictions) stay yellow.
     if (["radio", "dropdown", "checkgroup", "checkbox"].includes(f.type) && HIRE_NOTICE.test(L) && /^(i (hereby )?(understand|acknowledge|am aware)|please note|note|upon (employment|hire)|if (hired|offered))\b/.test(L) && !/\btruthful|\b(true|accurate|complete|correct)\b|\bdebar|\bpost government|\bfalsif|\bmisrepresent/.test(L)) {
       if (!namedLogged.has("ack|" + f.label)) {
         namedLogged.add("ack|" + f.label);
-        dbg(`notice acknowledgment (employment eligibility notice, not an attestation): ${f.label.slice(0, 80)} (blue, never Claude)`);
+        dbg(`notice acknowledgment (employment eligibility notice, not an attestation): ${f.label.slice(0, 80)} (blue)`);
       }
       if (f.type === "checkbox") return { value: true, review: true };
       return FIX({ choose: ackOption, text: "I acknowledge", what: "notice acknowledgment" });
     }
-    // Years of experience ("How many years of experience do you have with Python?") and attestation questions
-    // asked as a choice or in text ("Do you verify your responses are true and complete?", "I agree that ...";
-    // single consent checkboxes keep the consent rule): yours every time, never learned, never Claude.
-    const LR = globalThis.AAF_LEARN_RULES;
+    const LR = globalThis.AAF_QUESTION_RULES;
     // Total professional experience ("How many years of professional experience (non-internship and non-academic)?",
     // Agentix): computed from the work history when the question leaves internships out: full-time roles only (each
-    // entry's type: Options, else from its title: Intern = internship, Fellow = fellowship, Teaching / Research
-    // Assistant, Tutor, Grader = academic; else full-time), overlapping spans counted once, whole years; choice fields
-    // by range ("< 1" for 0), blue, logged with the entries counted and left out. The plain question (internships not
-    // excluded) is yours: whether they count is your call. Skill-specific years ("with Python") stay yellow.
-    // TOTAL work experience (your decision: internships, fellowships, part-time and TA roles count): "Please mention the
-    // number of years of work experience", "How many years of professional experience do you have?", "Total Work
-    // Experience: Years / Months" (also as two boxes, "Years" and "Months", under that title), "How many years of
-    // experience do you have?". Every entry summed (`totalWorkMonths`), blue, never Claude. "Years / months" in the label
-    // -> "1 year 8 months"; two boxes -> 1 and 8; a number box or plain years -> rounded down to the nearest 0.5 ("1.5");
-    // a list of ranges -> the option holding the exact value (`expChoice`; none clearly = left for you). Yours (yellow,
-    // logged): post-graduation / after graduating, relevant experience, and anything after the question that isn't filler
-    // (a domain, skill or tool: "... in the electronic trading domain"). Leaving internships out stays the full-time rule below.
+    // entry's type: Intern = internship, Fellow = fellowship, Teaching / Research Assistant, Tutor, Grader = academic;
+    // else full-time), overlapping spans counted once, whole years; choice fields by range ("< 1" for 0), blue, logged
+    // with the entries counted and left out. The plain question (internships not excluded) is yours: whether they count
+    // is your call. Skill-specific years ("with Python") stay yellow. TOTAL work experience (your decision:
+    // internships, fellowships, part-time and TA roles count): "Please mention the number of years of work experience",
+    // "How many years of professional experience do you have?", "Total Work Experience: Years / Months" (also as two
+    // boxes, "Years" and "Months", under that title), "How many years of experience do you have?". "Years / months" in
+    // the label -> "1 year 8 months"; two boxes -> 1 and 8; a number box or plain years -> rounded down to the nearest
+    // 0.5 ("1.5"); a list of ranges -> the option holding the exact value (`expChoice`; none clearly = left for you).
+    // Yours (yellow, logged): post-graduation / after graduating, relevant experience, and anything after the question
+    // that isn't filler (a domain, skill or tool: "... in the electronic trading domain"). Leaving internships out
+    // stays the full-time rule below.
     const pro = proYears(L);
     const secL = norm(f.section || "");
     const splitBox = /\b(total|overall) (work |professional )?experience\b/.test(secL) && /^(years?|months?)( of experience)?$|^years?( and| or)? months?$/.test(L) ? (/^years?( and| or)? months?$/.test(L) ? "both" : /^month/.test(L) ? "months" : "years") : "";
@@ -2026,7 +1870,7 @@
       if (!broad && (postGrad || !isTotal)) {
         if (!namedLogged.has("proyears|" + f.label)) {
           namedLogged.add("proyears|" + f.label);
-          dbg(`work experience: ${postGrad ? "post-graduation experience" : "experience in a particular domain, skill or tool"} is yours to count, left for you (never Claude): ${f.label.slice(0, 80)}`);
+          dbg(`work experience: ${postGrad ? "post-graduation experience" : "experience in a particular domain, skill or tool"} is yours to count, left for you: ${f.label.slice(0, 80)}`);
         }
         return NEEDS;
       }
@@ -2079,7 +1923,7 @@
     if (LR && !officeAck && f.type !== "checkbox" && (LR.YEARS_Q.test(L) || LR.ATTEST_Q.test(L)) && !/\bsignature\b|\btyp(e|ing) (in )?(my|your) (full |legal )?name\b/.test(L)) {
       if (!namedLogged.has("yours|" + f.label)) {
         namedLogged.add("yours|" + f.label);
-        dbg(`${LR.YEARS_Q.test(L) ? "years of experience" : "attestation"}: left for you, never Claude: ${f.label.slice(0, 80)}`);
+        dbg(`${LR.YEARS_Q.test(L) ? "years of experience" : "attestation"}: left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
@@ -2093,20 +1937,18 @@
       if (!h) return NEEDS;
       return FIX(f.type === "text" ? h.steps[0][0] : { steps: h.steps, what: "highest education level" });
     }
-    // Your own local / technical / vocational high school (iCIMS HMSY: "Name of Local Technical High School
-    // Attended", "Did you graduate from a Technical School?"): facts about your history that aren't in the
-    // profile. Left for you, never Claude.
+    // Your own local / technical / vocational high school (iCIMS HMSY: "Name of Local Technical High School Attended",
+    // "Did you graduate from a Technical School?"): facts about your history that aren't in the profile.
     if (/\blocal (technical )?high school\b|\btechnical (high )?school\b|\bvocational\b/.test(L)) {
       if (!namedLogged.has("hs|" + f.label)) {
         namedLogged.add("hs|" + f.label);
-        dbg(`high school / technical school question: about your own schooling, left for you (never sent to Claude): ${f.label.slice(0, 80)}`);
+        dbg(`high school / technical school question: about your own schooling, left for you: ${f.label.slice(0, 80)}`);
       }
       return f.required ? NEEDS : SKIP;
     }
-    // "Are you graduating from a bachelor's or master's degree program in 2027?" (Gem / Nuvix): a yes / no
-    // fact. Yes when a year in the question is the expected graduation year and, if the question names
-    // degree levels, one of them is yours (from the first education entry's degree; bachelor's when it
-    // can't be told). No otherwise. Blue, never Claude.
+    // "Are you graduating from a bachelor's or master's degree program in 2027?" (Gem / Nuvix): a yes / no fact. Yes
+    // when a year in the question is the expected graduation year and, if the question names degree levels, one of them
+    // is yours (from the first education entry's degree; bachelor's when it can't be told). No otherwise.
     if (["radio", "dropdown", "checkbox"].includes(f.type) && /^(are|will) you (be )?(graduating|completing|finishing)\b/.test(L) && /\b20\d\d\b/.test(L) && p.expectedGraduation) {
       const gy = String(parseDate(p.expectedGraduation).year || "");
       const years = L.match(/\b20\d\d\b/g);
@@ -2120,11 +1962,9 @@
       }
       return MEANT(yes, "graduation question", yes ? `the applicant graduates in ${gy} (a ${mine}'s degree)` : `the applicant graduates in ${gy}, not in the year(s) asked`);
     }
-    // "Is your degree in Computer Science?", "Is your major Computer Science, Computer Engineering, or a
-    // related field?", "Are you majoring in X?": X against the field of study (first education entry),
-    // Yes / No, blue, never Claude. A list matches any of its fields (whole phrases either way:
-    // "Engineering" covers "Computer Engineering"). Broad wording only ("a related field", "a STEM
-    // field", "a technical field") can't be judged: left for you, never Claude.
+    // "Is your degree in Computer Science?", "Is your major Computer Science, Computer Engineering, or a related
+    // field?", "Are you majoring in X?": A list matches any of its fields (whole phrases either way: "Engineering"
+    // covers "Computer Engineering").
     const degQ = L.match(/^(?:is|was) your (?:degree|major|field of study|area of study)(?: program)?(?: in| a| an)? (.+)$|^are you (?:majoring|studying|pursuing a (?:degree|major)) in (.+)$/);
     if (degQ && ["radio", "dropdown", "checkbox", "text"].includes(f.type) && (p.education || [])[0]?.field) {
       const field = p.education[0].field;
@@ -2140,12 +1980,11 @@
       if (!answer) return NEEDS;
       return FIX(f.type === "checkbox" ? answer === "Yes" : answer);
     }
-    // "Do you have a bachelor's degree in Computer Science, Computer Engineering, or closely related STEM
-    // field?" (Empirica; went to Claude, "No"): the listed fields against the field of study (as above).
-    // A match before the expected graduation: an in-progress option ("In progress", "Currently pursuing",
-    // "Expected 2027") when there is one (blue), else Yes outlined YELLOW for you to confirm; after it, Yes
-    // (blue). No match: No (blue), or yellow when the list also says "related / STEM field". A degree level
-    // the question names that isn't yours: yellow. Never Claude.
+    // "Do you have a bachelor's degree in Computer Science, Computer Engineering, or closely related STEM field?" A
+    // match before the expected graduation: an in-progress option ("In progress", "Currently pursuing", "Expected
+    // 2027") when there is one (blue), else Yes outlined YELLOW for you to confirm; after it, Yes (blue). No match: No
+    // (blue), or yellow when the list also says "related / STEM field". A degree level the question names that isn't
+    // yours: yellow.
     const haveDeg = /^(do|will) you (currently )?(have|hold|possess)\b|^have you (earned|completed|obtained|received)\b/.test(L) &&
       String(f.label || "").match(/\b(?:degree|diploma)s?\s+(?:in|of)\s+(.+?)\s*\??\s*$/i);
     if (haveDeg && (p.education || [])[0]?.field) {
@@ -2197,12 +2036,9 @@
       }
       return now === null ? NEEDS : FIX(now);
     }
-    // E-signature ("Signature", "Electronic signature", "Type your full name to certify", "By typing my
-    // name below I certify ..."): an attestation in the candidate's own hand. Never filled (no learned
-    // answer, no Claude), left yellow, on every portal. ("Signature" used to get the full name.)
-    // "Signature date" / "Date signed" fields are not this rule.
-    // Checkboxes too (iCIMS Perimeter: a "Signature" checkbox, "checking the checkbox above is equivalent to a
-    // handwritten signature", went to Claude): the label, the box's own text and its card.
+    // E-signature ("Signature", "Electronic signature", "Type your full name to certify", "By typing my name below I
+    // certify ..."): an attestation in the candidate's own hand. ("Signature" used to get the full name.) "Signature
+    // date" / "Date signed" fields are not this rule.
     const sigText = f.type === "checkbox" ? norm(`${f.label} ${f.optionText || ""} ${f.cardText || ""}`) : L;
     if (!/\bdate\b/.test(L) && f.type !== "date" && f.type !== "file" &&
       (f.type === "text" || f.type === "textarea" || f.type === "checkbox" ? true : /^(e ?signature|electronic signature|signature)$/.test(L)) &&
@@ -2225,10 +2061,6 @@
       }
       return f.required ? NEEDS : SKIP;
     }
-    // Consent to be contacted by EMAIL about this or other opportunities (Lexidos: "Do you consent to being
-    // contacted by email about this or other opportunities?" went to Claude): Yes, blue. A question that also
-    // names SMS / text stays with the SMS rule above (left for you); newsletters / marketing / job alerts are
-    // not this rule.
     if (/\b(consent|agree|opt ?in|permission|willing)\b/.test(L) && /\be ?mail(s|ed)?\b/.test(L) && /\b(contact(ed)?|reach(ed)? out|communicat\w*|notif\w*)\b/.test(L) && !/\b(newsletter|marketing|promotional|job alerts?|talent (community|network)|sms|text)\b/.test(L) && ["radio", "dropdown", "checkgroup", "checkbox"].includes(f.type)) {
       if (!namedLogged.has("emailconsent|" + f.label)) {
         namedLogged.add("emailconsent|" + f.label);
@@ -2241,20 +2073,14 @@
     // Former / other names ("Former Last Name"): none in the profile, left blank (not the last-name rule).
     if (S(/\b(former|previous|prior|other|birth) (last |family |first )?(name|surname)s?\b|\balias(es)?\b|\bnames? used\b/)) return SKIP;
     if (S(/^address type$/)) return ["Home"];
-    // Free-text boxes that are yours, never a rule, Claude or a draft (Workable's "Profile" / "Details" sections): a typed
-    // cover letter stays blank (yellow when required; the cover letter file is skipped the same way on
-    // Greenhouse / Rippling); a headline is filled only from a headline you saved (profile.headline; Options has no box for
-    // it yet), else blank.
-    // A profile summary box (Workable's required "Summary"; "Professional summary", "About you", "Bio" on any portal; never
-    // a role's summary inside an Experience entry, which is a section field with its own rule): Options "Professional
-    // summary" when set, blue, cut at a sentence end to the box's maxlength (logged); when it's empty the box goes on to
-    // the draft path (shared/main.js: a 3-sentence draft from your resume, LinkedIn and notes, outlined as a draft).
+    // A profile summary box (Workable's required "Summary"; "Professional summary", "About you", "Bio" on any portal;
+    // never a role's summary inside an Experience entry, which is a section field with its own rule):
     if (["text", "textarea"].includes(f.type) && SUMMARY_BOX.test(L) && !/\b(experience|employment|work history|job|position|role)s?\b/.test(norm(f.section || ""))) {
       const s = String(p.professionalSummary || "").replace(/\r\n?/g, "\n").trim();
       if (!s) {
         if (!namedLogged.has("summary|" + f.label)) {
           namedLogged.add("summary|" + f.label);
-          dbg(`profile summary: no Professional summary in Options; goes to the draft path (3 sentences from your resume, LinkedIn and notes): ${f.label.slice(0, 80)}`);
+          dbg(`profile summary: no Professional summary in your profile; goes to the draft path (3 sentences from your resume, LinkedIn and notes): ${f.label.slice(0, 80)}`);
         }
         return undefined;
       }
@@ -2266,7 +2092,7 @@
       }
       if (!namedLogged.has("summary|" + f.label)) {
         namedLogged.add("summary|" + f.label);
-        dbg(`profile summary: your Professional summary from Options (${s.length} characters)${max && s.length > max ? (v ? `; the box takes ${max}, cut at a sentence end to ${v.length}` : `; the box takes ${max} and not even the first sentence fits, left for you`) : ""}${v ? ", blue" : ""}: ${f.label.slice(0, 80)}`);
+        dbg(`profile summary: your Professional summary from your profile (${s.length} characters)${max && s.length > max ? (v ? `; the box takes ${max}, cut at a sentence end to ${v.length}` : `; the box takes ${max} and not even the first sentence fits, left for you`) : ""}${v ? ", blue" : ""}: ${f.label.slice(0, 80)}`);
       }
       if (!v) return f.required ? NEEDS : SKIP;
       return FIX(AAF.literal(v));
@@ -2274,7 +2100,7 @@
     if (["text", "textarea"].includes(f.type) && /^(your |professional |profile |career )?(cover letter)$/.test(L)) {
       if (!namedLogged.has("ownbox|" + f.label)) {
         namedLogged.add("ownbox|" + f.label);
-        dbg(`${L}: ${f.required ? "required, left for you (yellow)" : "optional, left blank"} (your own writing; never a rule, Claude or a draft)`);
+        dbg(`${L}: ${f.required ? "required, left for you (yellow)" : "optional, left blank"} (your own writing; or a draft)`);
       }
       return f.required ? NEEDS : SKIP;
     }
@@ -2289,7 +2115,7 @@
     if (["text", "textarea"].includes(f.type) && SCHOOL_NOT_LISTED.test(L)) {
       if (!namedLogged.has("schoolnl|" + f.label)) {
         namedLogged.add("schoolnl|" + f.label);
-        dbg(`school not listed: decided after the School field (education step), never Claude: ${f.label.slice(0, 80)}`);
+        dbg(`school not listed: decided after the School field (education step): ${f.label.slice(0, 80)}`);
       }
       return SKIP;
     }
@@ -2324,11 +2150,6 @@
     if (SC(/last name|family name|surname|lastname/)) return p.lastName;
     if (/^(full |legal )?name$|^your name$/.test(L)) return `${p.firstName || ""} ${p.lastName || ""}`.trim();
     if (SC(/e ?mail/)) return p.email;
-    // A list of your employers (Fernhollow's third job, Workable: "Please name your employers till date in a pipe separated
-    // format [ Company1 | Company2 ]" was drafted by Claude): the companies of your experience entries, most recent first
-    // (`experiencesByRecency`), each once (`sameCompany`), joined with the label's separator (a "|" in the label -> " | ",
-    // else ", "); typed as written (`AAF.literal`, never cut at a "|"), blue, never Claude. Text boxes only; a count ("How
-    // many companies ...") and the current employer keep their rules.
     const EMPLOYER_LIST = /\b(name|list|mention|enter|provide|share|write)\b.{0,30}\b(employers|companies|organi[sz]ations)\b|\b(companies|employers|organi[sz]ations) (that )?you (have |ve )?(worked|been employed) (for|at|with)\b|\b(employers|companies) (till|to|until) date\b|^(your )?(previous|past|prior|former|all) (employers|companies)$/;
     if (["text", "textarea"].includes(f.type) && EMPLOYER_LIST.test(L) && !/\b(how many|number of|count of)\b/.test(L) && !/\b(current|present|most recent)( or most recent)? (employer|company|organi[sz]ation)\b/.test(L) && L.length <= 200) {
       const names = [];
@@ -2340,14 +2161,10 @@
       const v = names.join(sep);
       if (!namedLogged.has("emplist|" + f.label)) {
         namedLogged.add("emplist|" + f.label);
-        dbg(`employer list: ${names.length ? `[${names.join(", ")}] (your experience entries, most recent first, each once), joined with "${sep.trim()}" (${sep === " | " ? "the label's example uses a pipe" : "the label shows no pipe"}), blue` : "no company in your experience entries, left for you (never sent to Claude)"}: ${f.label.slice(0, 80)}`);
+        dbg(`employer list: ${names.length ? `[${names.join(", ")}] (your experience entries, most recent first, each once), joined with "${sep.trim()}" (${sep === " | " ? "the label's example uses a pipe" : "the label shows no pipe"}), blue` : "no company in your experience entries, left for you"}: ${f.label.slice(0, 80)}`);
       }
       return names.length ? FIX(AAF.literal(v)) : NEEDS;
     }
-    // When you joined your current employer (Fernhollow's second job: "When did you join your current employer? (Year/Month)"
-    // got the company's name from the current-employer rule below): the current job's start date, in the format the
-    // label's hint asks for ("(Year/Month)" -> 2026/11, "(MM/YYYY)" -> 11/2026, "(YYYY-MM)" -> 2026-11; no hint -> "November
-    // 2026"), blue, never Claude. Text boxes only. No current job, or no start month when the hint needs one: yours.
     const JOIN_Q = /\bwhen (did|have) you (join|joined|start|started|begin|began)\b.{0,30}\b(current|present)\b.{0,15}\b(employer|company|organi[sz]ation|job|role|position)\b|\b(start|joining) date\b.{0,25}\b(current|present) (employer|company|organi[sz]ation|job|role|position)\b|\b(current|present) (employer|company|organi[sz]ation|job|role|position)\b.{0,15}\b(start|joining) date\b/;
     if (["text", "textarea"].includes(f.type) && JOIN_Q.test(L) && L.length <= 160) {
       const job = (p.experiences || []).find((x) => x && (x.company || x.title) && jobIsCurrent(x));
@@ -2370,14 +2187,12 @@
       else v = fmt ? fmt[1]() : m ? `${MN[m - 1]} ${y}` : y;
       if (!namedLogged.has("joined|" + f.label)) {
         namedLogged.add("joined|" + f.label);
-        dbg(`current employer start: ${v ? `"${v}" (your current job at ${job.company || job.title} started ${m ? mm + "/" : ""}${y}; ${fmt ? `the label asks for ${fmt[0]}` : "no format hint"}), blue` : `${why}, left for you (never sent to Claude)`}: ${f.label.slice(0, 80)}`);
+        dbg(`current employer start: ${v ? `"${v}" (your current job at ${job.company || job.title} started ${m ? mm + "/" : ""}${y}; ${fmt ? `the label asks for ${fmt[0]}` : "no format hint"}), blue` : `${why}, left for you`}: ${f.label.slice(0, 80)}`);
       }
       return v ? FIX(v) : NEEDS;
     }
-    // Current / most recent employer (Lever "Current company", input name "org"): the experience marked
-    // current, else the first (most recent) entry.
-    // Also "Current or previous employer" / "Current or previous job title" (Stitchly): the most recent
-    // experience's company / title, blue, never Claude (no experience in the profile: left for you).
+    // Current / most recent employer (Lever "Current company", input name "org"): the experience marked current, else
+    // the first (most recent) entry.
     const recentJob = () => recentExperience(p)?.x;
     const factLog = (v) => {
       if (!namedLogged.has("fact|" + f.label)) {
@@ -2386,8 +2201,6 @@
       }
     };
     const NOW_OR_BEFORE = "^(your )?(current|most recent|present|latest)( or (previous|most recent|last|former|past|prior))? ";
-    // Also longer wordings ("name of the company where you are currently or most recently employed", "What is your
-    // current or most recent role title?"): from the work history, current job first, never Claude.
     const essay = /^(describe|tell us|explain|why|how)\b/.test(L);
     // Not a question about the employer's place ("the city and state where your current employer is located": the city /
     // state rule, which leaves someone else's place for you).
@@ -2431,7 +2244,6 @@
       return [withCode, pc, ...(us ? ["+1 US", "US +1", "+1"] : [])].filter((x, i, a) => x && a.indexOf(x) === i);
     }
     // ^...$ is tested on the label alone: T() sees "label | automation id", so ^phone$ never matched it.
-    // "Contact Number" (Ashby), "Mobile", "Cell", "Telephone", "Contact no.": the phone too (it went to Claude).
     if (SC(/phone number|phonenumber|mobile number|cell number|telephone number|contact number|contact phone|contact no\b|mobile no\b|phone no\b/) ||
       /^(mobile|cell|cellphone|cell phone|mobile phone|telephone|tel|phone|primary phone|personal phone|home phone)( (number|no|num|#))?$|^contact (number|no|num|#)$/.test(L)) return phoneInFormat(p.phone, f.label);
     if (S(/address line 1|addressline1|street address/)) return p.address1;
@@ -2440,7 +2252,7 @@
     // the application location; the home-city rules never fill them ("Location (City)" once got
     // the home city from the city rule, and a city search picked the same-named city in Michigan).
     //   autocomplete / dropdown: type the search term, pick only an EXACT match from the ordered list;
-    //   plain text: the first accepted name; not set in Options: blank (left for the user).
+    //   plain text: the first accepted name; not set in your profile: blank (left for the user).
     // Office / location preference ("Which office are you primarily interested in?", "Preferred office",
     // "Which location would you like to be considered for?"): the application-location rule, blue.
     // "Additional offices you are open to": only same-city options are selected; none = yellow.
@@ -2453,9 +2265,9 @@
     // (Union Square), New York (Manhattan), Austin, Texas, ..., No, but willing to relocate, No, and not willing to
     // relocate] was "office preference: no step matched"). A choice field asking whether you're within N miles of / near /
     // within commuting distance of one of a list of hubs / offices / locations: the option that is where you live
-    // (samePlace with your address; NYC addresses = New York City), blue; none = the relocation option your Options
+    // (samePlace with your address; NYC addresses = New York City), blue; none = the relocation option your profile
     // relocate setting names ("No, but willing to relocate" / "No, and not willing to relocate", else a plain "No" for
-    // No), blue; relocate blank, or no such option = left for you, never Claude.
+    // No), blue; relocate blank, or no such option = left for you.
     const HUB_NEAR = /\bwithin (\d+|a few|an?) ?(miles?|mi|km|kilometers?|minutes?|hours?|hour|mile radius)\b|\b(located|live|living|based|reside|residing) (near|close to|in or near|in or around|around)\b|\b(commut\w*|driving|reasonable) distance\b|\bcommutable\b|\bnear(by)? (one of|any of|either of|the following|our)\b/;
     const HUB_LIST = /\b(one of|any of|either of|the following|which of)\b( \w+){0,4} (hubs?|offices|locations|cities|sites|campuses|metros?)\b|\bhubs?\b|\b(which|what) (\w+ ){0,3}(office|offices|location|locations|city|cities|site|sites)\b/;
     if (["radio", "dropdown", "checkgroup"].includes(f.type) && L.length <= 250 && HUB_NEAR.test(L) && HUB_LIST.test(L)) {
@@ -2480,19 +2292,13 @@
         const reloc = texts.filter((t) => RELOC.test(norm(t)));
         const rel = a.relocate || "";
         const pick = rel === "Yes" ? reloc.find((t) => !negated(t)) : rel === "No" ? reloc.find((t) => negated(t)) || texts.find((t) => norm(t) === "no") : null;
-        once("hub", `office hubs: ${where}; ${!rel ? "no relocate setting in Options, left for you (never sent to Claude)" : pick ? `relocate ${rel} in Options -> "${pick}" (blue)` : `relocate ${rel} in Options, but no option says so, left for you`}`);
+        once("hub", `office hubs: ${where}; ${!rel ? "no relocate setting in your profile, left for you" : pick ? `relocate ${rel} in your profile -> "${pick}" (blue)` : `relocate ${rel} in your profile, but no option says so, left for you`}`);
         return pick || null;
       };
       return FIX({ choose, text: "", what: "office hubs" });
     }
     const first = norm(String(f.label || "").split(/[?.!](?:\s|$)/)[0]);
     const yesNoQ = /^(are|do|have|will|is|would|can|could) you\b/.test(first);
-    // The classifier's category (main.js classifyAsks: a question no rule matched, classified "relocation / office"):
-    // the office rules decide from the field's options. A list of places (2+ options that aren't yes / no / other)
-    // is an office preference; a Yes / No question is office attendance (decided from the office it names or the
-    // job location, as usual); relocation questions keep the relocation rule.
-    // A travel question the classifier put here is never an office / location one (the office rule searched a travel
-    // radio's options for "New York"): the travel rule below takes it.
     const forcedOffice = ctx.category === "relocation / office" && !(/\btravel(ing|ling|s)?\b/.test(L) && !/relocat|commut|\boffice|onsite|on site|in person/.test(L));
     const fOpts = (ctx.options || []).map(norm).filter(Boolean);
     const optYesNo = forcedOffice && fOpts.length > 0 && fOpts.every((t) => /^(yes|no)\b/.test(t));
@@ -2503,16 +2309,11 @@
     // "Which additional HCT offices are you open to ...", "Which office locations are you open to?".
     const extraOffices = !yesNoQ && first.length <= 120 &&
       (/\b(additional|other|secondary)\b.*\b(offices?|locations?)\b.*\b(open to|consider|interested)\b/.test(first) || /\b(which|what) (\w+ ){0,3}(offices?|office locations?)\b.*\bopen to\b/.test(first));
-    // The office rule's decision, once per label: what it matched, or that a question about an office
-    // didn't match (so a miss that falls through to Claude is visible).
     if (/\boffices?\b/.test(first) && !namedLogged.has("officerule|" + f.label)) {
       namedLogged.add("officerule|" + f.label);
       const kind = extraOffices ? "additional offices" : officePref ? "office preference" : OFFICE_Q.test(L) ? "office attendance" : f.desc && L.length <= 150 && OFFICE_Q.test(f.desc) ? "office attendance, from the description" : "";
-      dbg(`office rule: "${first.slice(0, 100)}" ${kind ? `-> ${kind} (${f.type})` : "-> no match (normal rules, then Claude)"}`);
+      dbg(`office rule: "${first.slice(0, 100)}" ${kind ? `-> ${kind} (${f.type})` : "-> no match (normal rules)"}`);
     }
-    // Ranked preferences ("First / Second / Third location preference"): the first is the office preference
-    // rule; later ones take Options "Additional office preference" (blank = left for you). An option is never
-    // chosen twice across the set: options already chosen in another preference field are excluded.
     const rank = !yesNoQ ? rankedPreference(first) : 0;
     if (rank >= 2 && ["dropdown", "radio", "checkgroup", "text"].includes(f.type)) {
       const extra = a.extraOfficePref?.trim();
@@ -2520,7 +2321,7 @@
       const dup = extra && taken.some((t) => norm(t) === norm(extra));
       if (!namedLogged.has("rank|" + f.label)) {
         namedLogged.add("rank|" + f.label);
-        dbg(`location preference ${rank}: ${!extra ? "Additional office preference not set in Options, left for you" : dup ? `"${extra}" is already chosen in another preference, ${f.required ? "left for you" : "left blank"}` : `"${extra}" (Options, blue)`}${taken.length ? `; already chosen: ${show(taken)}` : ""}`);
+        dbg(`location preference ${rank}: ${!extra ? "Additional office preference not set in your profile, left for you" : dup ? `"${extra}" is already chosen in another preference, ${f.required ? "left for you" : "left blank"}` : `"${extra}" (Options, blue)`}${taken.length ? `; already chosen: ${show(taken)}` : ""}`);
       }
       if (!extra) return NEEDS;
       if (dup) return f.required ? NEEDS : SKIP;
@@ -2539,41 +2340,28 @@
       if (!names.length) {
         if (!namedLogged.has("noloc|" + f.label)) {
           namedLogged.add("noloc|" + f.label);
-          dbg(`${what}: application location not set in Options, left for you (never sent to Claude): ${f.label.slice(0, 80)}`);
+          dbg(`${what}: application location not set in your profile, left for you: ${f.label.slice(0, 80)}`);
         }
         return NEEDS;
       }
       if (["dropdown", "radio", "checkgroup"].includes(f.type) || f.kind === "autocomplete")
         return FIX({ steps: names.map((m) => [m]), search, exact: true, near: list, what });
-      // Text (Saleshub: "What is your preferred geographic location?" went to Claude): your first accepted location
-      // ("New York, NY"), nothing added (never "open to relocating"), blue, never Claude.
       if (["text", "textarea"].includes(f.type) && !extraOffices) {
         if (!namedLogged.has("locpref|" + f.label)) {
           namedLogged.add("locpref|" + f.label);
-          dbg(`location preference: "${names[0] || search}" (your first accepted location in Options, blue, never Claude): ${f.label.slice(0, 80)}`);
+          dbg(`location preference: "${names[0] || search}" (your first accepted location in your profile, blue): ${f.label.slice(0, 80)}`);
         }
         return FIX(names[0] || search);
       }
       if (["text", "textarea"].includes(f.type)) return undefined;
     }
-    // Also "Where are you based?", "Which city are you currently located in?", "Current city".
-    // Your current city / state in a text box (Hollowgate, Ashby: "Please list the city and state/province that you are
-    // located in today." was classified residence and left yellow: the residence rule answers only yes / no questions
-    // naming a place). A text box asking for the city and / or state where you are (located / based / live / reside /
-    // today / current), or any text box the classifier calls residence that asks for a place, gets it from your address,
-    // in the form asked: "City, ST" for city and state, the city for a city, the state for a state. Blue, never Claude.
-    // Not a "location" label (the application-location rule, your accepted names), not someone else's place (an
-    // employer's, a school's, a contact's: yours, logged), not a yes / no question or an essay prompt.
-    // The application-location filler (Options "Application location": the search term and the accepted names in order):
-    // search boxes / dropdowns / radios get the steps (exact, then the same city), plain text the first accepted name.
-    // Neither set = left for you, never Claude.
     const locationAnswer = () => {
       const { search, list } = appLocation(p);
       const names = splitAlts(list);
       if (!names.length) {
         if (!namedLogged.has("noloc|" + f.label)) {
           namedLogged.add("noloc|" + f.label);
-          dbg(`location: application location not set in Options, left for you (never sent to Claude): ${f.label.slice(0, 80)}`);
+          dbg(`location: application location not set in your profile, left for you: ${f.label.slice(0, 80)}`);
         }
         return NEEDS;
       }
@@ -2581,15 +2369,6 @@
       if (["dropdown", "radio", "checkgroup"].includes(f.type) || f.kind === "autocomplete") return { steps: names.map((m) => [m]), search, exact: true, near: list, what: "location" };
       return names[0];
     };
-    // Where you live, asked on a type-to-search location picker (Larkspur, Ashby: "What is the location where you
-    // permanently reside?", the "Start typing..." box, was "classified residence: left for you (no place your address
-    // matches)": the residence rules answer yes / no questions naming a place, and this is your home location). "The
-    // location / place where you (permanently / currently) reside / live / are based", "Where do you live?", "Current /
-    // home location", "City of residence", "Permanent address city", or any place question the classifier calls residence,
-    // on a picker (a combobox with an autocomplete class / id, a "Start typing..." placeholder, or no options listed) goes
-    // to the application-location filler, like Ashby's "Location" field; plain text too for the location wordings (the
-    // city / state wordings keep the current-city rules below). Yes / no questions and option lists keep the residence /
-    // place rules. Never Claude.
     const ctrlHint = `${f.ctrl?.className || ""} ${f.ctrl?.id || ""} ${f.ctrl?.name || ""}`;
     const picker = f.kind === "autocomplete" || (f.type === "dropdown" && (/autocomplete|typeahead|location/i.test(ctrlHint) || /\b(typ(e|ing)|search)\b/i.test(f.ctrl?.getAttribute?.("placeholder") || "") || (!!ctx.options && !fOpts.length)));
     const HOME_LOC = /\b(location|place|area|address)\b.{0,25}\b(you |your )?(permanently |currently |presently |primarily |now )?(reside|residing|live|living|based|located|residence|home)\b|\bwhere do you (currently |permanently |presently )?(live|reside|living)\b|\b(city|town|location|place) of (your )?(permanent |current |primary |legal )?residence\b|\b(permanent|home|residential) (address |residence )?city\b|\b(permanent|residential) (address |residence )?location\b/;
@@ -2601,7 +2380,7 @@
     if (homeLoc) {
       if (!namedLogged.has("homeloc|" + f.label)) {
         namedLogged.add("homeloc|" + f.label);
-        dbg(`location (where you live): ${picker ? "a location picker" : "a text box"} asking for your home location -> the application location in Options (${ctx.category === "residence" && !HOME_LOC.test(L) && !HOME_CITY.test(L) ? "classified residence, " : ""}never Claude): ${f.label.slice(0, 80)}`);
+        dbg(`location (where you live): ${picker ? "a location picker" : "a text box"} asking for your home location -> the application location in your profile (${ctx.category === "residence" && !HOME_LOC.test(L) && !HOME_CITY.test(L) ? "classified residence, " : ""}never Claude): ${f.label.slice(0, 80)}`);
       }
       return locationAnswer();
     }
@@ -2609,10 +2388,6 @@
     const placeCtx = /\b(located|based|live|living|reside|residing|residence|home|current|currently|today|now|present)\b/.test(L) || ctx.category === "residence" ||
       // "Please confirm your City and State" (Larchfield, Greenhouse: got the city alone from the short-label city rule).
       /\byour (city|town)\b/.test(L) || (cityWord && stateWord);
-    // The state you'd work from if hired, or live in (Ashby, live: "Which U.S. state would you primarily work from if
-    // hired?" was left for you): your address state, by meaning among the options (its name, abbreviation, "New York
-    // (NY)"), a text box the full name (the abbreviation when the box asks for one). A question about relocating is the
-    // relocation rules', as before; "Which states are you authorized to work in?" is work authorization (no "from").
     const WORK_STATE = /\b(?:which|what) (?:u s |us |american )*(state|province)\b (?:would|will|do|are|could) you (?:primarily |mainly |mostly |plan to |intend to |expect to |be |most likely |likely )*(?:work|working) (?:from|out of)\b|\b(?:which|what) (?:u s |us |american )*(state|province)\b (?:do|would|will) you (?:currently |presently |primarily |permanently )*(?:live|reside|be living|be residing) in\b|\b(?:state|province) (?:you would|you will|you d|youd|would you) (?:primarily |mainly )?work from\b/;
     const workStateKind = !/\brelocat/.test(L) && L.length <= 160 && WORK_STATE.test(L) ? "state" : "";
     // A box asking for city, state / region AND country ("City, State, Country") is the city / region / country rule's
@@ -2621,12 +2396,6 @@
     const cityStateAsk = !cityRegionLabel && ["text", "textarea"].includes(f.type) && L.length <= 160 && !/\blocation\b/.test(L) && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) &&
       ((cityWord && placeCtx) || (stateWord && /\b(state|province) (where|in which|you)\b|\b(your|current|home) (state|province)\b|\b(state|province) of residence\b/.test(L)) ||
         (ctx.category === "residence" && /\b(city|town|state|province|where|based|located|reside|live)\b/.test(L)) || !!workStateKind);
-    // The same on a dropdown / radio (Vantora, Greenhouse: "Which U.S. State or Canadian Province do you reside in?" was
-    // "classified residence: left for you"): "which / what state | province | country | city do you reside / live / are
-    // you located in", "state / country of residence". The options are matched by meaning: the state as its name, its
-    // abbreviation or "New York (NY)"; the country as any of its names; the city by name or the same city. A city asked
-    // with "located / based" stays with the application-location rule (your accepted names). Yes / no residence
-    // questions keep the residence rule below.
     const resideWord = /\b(reside|residing|live|living|residence|resident)\b/.test(L);
     const placeChoiceKind = ["dropdown", "radio"].includes(f.type) && L.length <= 160 && !/\blocation\b/.test(L) && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) &&
       ((L.match(/\b(?:which|what) (?:u s |us |canadian |american |home )*(state|province|country|city|town)\b.{0,60}\b(?:reside|residing|live|living|located|based)\b/) || L.match(/\b(state|province|country|city|town) of (?:current |your |primary )?residence\b/) || [])[1] || "");
@@ -2641,9 +2410,8 @@
         // Choice fields: ordered alternatives, exact or whole-phrase matches ("New York (NY)" holds "New York").
         if (want === "state") v = p.state ? { steps: [[p.state, st, `${p.state} (${st})`, `${st} ${p.state}`, `${p.state} ${st}`].filter((x, i, a) => x && a.indexOf(x) === i)], what: "state of residence" } : "";
         else if (want === "country") v = p.country ? { steps: [countryAlts(p).map(String)], what: "country of residence" } : "";
-        // A city dropdown / combobox (not on a street-address form): Options "Application location: search term" first,
-        // then your accepted names (exact), then your address city; the same city as an accepted name last. The
-        // chooser logs the step that matched (step 1 = the search term, the last exact step = your address city).
+        // A city dropdown / combobox (not on a street-address form): The chooser logs the step that matched (step 1 =
+        // the search term, the last exact step = your address city).
         else if (String(p.applicationLocation?.search || "").trim() && !ctx.splitAddress) {
           const search = String(p.applicationLocation.search).trim(), sc = search.split(",")[0].trim(), { list } = appLocation(p);
           const steps = [[search, sc].filter((x, i, a) => x && a.indexOf(x) === i), ...splitAlts(list).map((n) => [n]), ...(p.city ? [[p.city]] : [])];
@@ -2652,9 +2420,7 @@
         }
         else v = p.city ? { steps: [[p.city]], near: p.city, what: "city of residence" } : "";
       }
-      // Text boxes: the city from Options "Application location: search term" (your address city when it is blank), the
-      // state as your address state abbreviation ("New York, NY"); a city question the city alone; a state question the
-      // state. Street-address fields keep your real address (the short-label rules below).
+      // Street-address fields keep your real address (the short-label rules below).
       else {
         const ac = askCity(p);
         // A state box asking for the abbreviation (maxlength 2, "abbreviation", "2-letter", "e.g. NY") gets it.
@@ -2665,17 +2431,14 @@
       if (!namedLogged.has("citystate|" + f.label)) {
         namedLogged.add("citystate|" + f.label);
         const shownV = typeof v === "object" ? v.steps[0][0] : v;
-        dbg(`${workStateKind && /\bwork\b/.test(L) ? "state you'd work from (your address state; the question isn't about relocating): " : ""}current city / state: ${others ? "the question asks for someone else's place (an employer's, a school's, a contact's), not where you live: left for you (never sent to Claude)" : v ? `"${shownV}" from ${cityFrom} (the question asks for the ${want}${typeof v === "object" ? ", matched by meaning among the options" : ""}), blue` : `your address has no ${want} in Options, left for you (never sent to Claude)`}: ${f.label.slice(0, 80)}`);
+        dbg(`${workStateKind && /\bwork\b/.test(L) ? "state you'd work from (your address state; the question isn't about relocating): " : ""}current city / state: ${others ? "the question asks for someone else's place (an employer's, a school's, a contact's), not where you live: left for you" : v ? `"${shownV}" from ${cityFrom} (the question asks for the ${want}${typeof v === "object" ? ", matched by meaning among the options" : ""}), blue` : `your address has no ${want} in your profile, left for you`}: ${f.label.slice(0, 80)}`);
       }
       return v ? FIX(v) : NEEDS;
     }
-    // A label that STARTS with the question is the location question whatever follows it: "Location (where you will be
-    // based while working)" (Tessera, 47 characters) missed the 40-character cap, was classified relocation / office and
-    // left yellow. The parenthetical / first sentence is set aside; "Location", "Current location", "Your location",
-    // "Where are you (currently) based / located", "Where will you be based / working from".
+    // A label that STARTS with the question is the location question whatever follows it: The parenthetical / first
+    // sentence is set aside; "Location", "Current location", "Your location", "Where are you (currently) based /
+    // located", "Where will you be based / working from".
     const L0 = norm(String(f.label || "").replace(/\([^)]*\)/g, " ").split(/[?.!:](?:\s|$)/)[0]);
-    // The classifier said relocation / office about a search box with no options yet (Ashby's location
-    // autocomplete) whose label names a place to be: the location rule too.
     const classifiedPlace = forcedOffice && !fOpts.length && ["dropdown", "text"].includes(f.type) && /\b(location|based|located|city|metro|home base|where (will|would|do) you (be )?(work|live|based|located))\b/.test(L);
     const asksLocation =
       classifiedPlace ||
@@ -2727,14 +2490,11 @@
       return ac.city;
     }
     if (S(/postal|\bzip\b/)) return p.zip;
-    // "Do you currently reside in the United States?" / "... in New York?" (Stackline AV): Yes when the place is
-    // your address country (any of its names), state or city; anything else is left for you. Never Claude.
-    // Only pure residence questions: one that also mentions an office, in-office days or relocation (Garnet
-    // Health: "Are you currently based in or planning to relocate to the NYC area and willing to work in our
-    // NYC office 3 days a week?") belongs to the office-attendance / relocation rule below.
-    // Also "based out of / located near / living within / in or around" ("Are you based out of the New York City Metro
-    // area?" was classified residence and left yellow), and any yes / no question the classifier calls residence (the
-    // place after its last in / out of / within / near / around).
+    // "Do you currently reside in the United States?" / "... in New York?" (Stackline AV): Yes when the place is your
+    // address country (any of its names), state or city; anything else is left for you. Only pure residence questions:
+    // one that also mentions an office, in-office days or relocation (Garnet Health: "Are you currently based in or
+    // planning to relocate to the NYC area and willing to work in our NYC office 3 days a week?") belongs to the
+    // office-attendance / relocation rule below.
     const RESIDE_RX = /^(?:(do|are) you|i(?: am)?) (currently |presently )?(reside|live|living|residing|based|located|work(?:ing)?)(?: out of| in or (?:near|around)| near| around| within| in) (the )?(.+)$/;
     const resideIn = ["radio", "dropdown", "checkgroup", "checkbox", "text"].includes(f.type) && (L.match(RESIDE_RX) ||
       (ctx.category === "residence" && /^(do|are|have|is|will) you\b|^i (am |currently |presently )/.test(L) && (() => {
@@ -2748,7 +2508,7 @@
     if (commuteQ && !officeQ) {
       if (!namedLogged.has("commute|" + f.label)) {
         namedLogged.add("commute|" + f.label);
-        dbg(`commute question (no office named; commuting is not living there, so not the residence rule): left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+        dbg(`commute question (no office named; commuting is not living there, so not the residence rule): left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
@@ -2757,7 +2517,7 @@
     if (commuteQ && !OFFICE_Q.test(L) && !placeAsked(L, f.label)) {
       if (!namedLogged.has("commute|" + f.label)) {
         namedLogged.add("commute|" + f.label);
-        dbg(`commute question mentioning an office, but not one the office attendance rule reads: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+        dbg(`commute question mentioning an office, but not one the office attendance rule reads: left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
@@ -2898,7 +2658,6 @@
       if (r.decision === "no") return MEANT(false, "residence", `the applicant does not live in ${show(r.parts)} (lives in ${homeName(p)})`);
       return NEEDS;
     }
-    // "Please select the country where you currently reside" (Stitchly): a profile fact, blue, never Claude.
     if (/\bcountry (where|in which) you (currently )?(reside|live)\b|\bcountry of (current )?residence\b|\bcountry you (currently )?(live|reside) in\b|^current country( of residence)?$/.test(L)) {
       if (!namedLogged.has("fact|" + f.label)) {
         namedLogged.add("fact|" + f.label);
@@ -2908,18 +2667,12 @@
     }
     if (/^country( region)?$/.test(L) || /countrydropdown/.test(f.nid)) return f.type === "text" ? p.country : countryAlts(p);
     if (S(/\bstate\b|province|countryregion/) && !/united states|statement/.test(L)) return p.state;
-    // Free-text "How / where did you hear about this role / us?" (text or textarea, any portal): a fixed
-    // answer from Options ("How did you hear (free text)", default LinkedIn), blue, never Claude or a
-    // draft (Ashby / Tenfold: "Where did you hear about this role?" went to drafts and came back null).
-    // A referral follow-up in the same label ("If referred, who referred you?", "the name of the
-    // employee") is left blank. Dropdowns / search boxes keep the rule below.
+    // Free-text "How / where did you hear about this role / us?" A referral follow-up in the same label ("If referred,
+    // who referred you?", "the name of the employee") is left blank. Dropdowns / search boxes keep the rule below.
     if ((f.type === "text" || f.type === "textarea") && /\b(how|where) did you (first )?(hear|learn|find out|find|come across)\b|\bhow you (first )?(heard|learned|found out|found)\b|\bwhere did you find (this|the|our)\b|^(application |referral |candidate )?source$/.test(L)) {
       if (/referr|who (referred|told)|name of (the |your )?(employee|person|referrer|recruiter)|employee name/.test(L)) return SKIP;
       return FIX(p.hearText?.trim() || "LinkedIn");
     }
-    // "Please specify" (iCIMS HMSY, revealed after "How did you hear about us?" = Job Board): when the
-    // how-did-you-hear dropdown holds a generic category (Job Board, Social Media, Website, Internet,
-    // Other), the follow-up gets the free-text answer (`hearText`, default LinkedIn), blue, never Claude.
     if (L.length <= 90 && /^(please )?(specify|explain)\b|^(which|what) (one|site|website|job board|board|social (media|network)|source)\b|^(source|referral source) (details?|name)$|^(please )?(specify|enter|name) (the |your )?source\b|^other( source)?$|^if (you (selected|chose|picked|answered|responded) (with )?)?other\b.*\b(specify|explain|which|source)\b/.test(L)) {
       const hear = ctx.hearValue?.() || "";
       if (OTHER_FOLLOW.test(L) ? hearOther : HEAR_CATEGORY.test(norm(hear))) {
@@ -2931,10 +2684,8 @@
         return FIX(f.type === "text" || f.type === "textarea" ? t : { steps: [[t]], what: "how did you hear: specify" });
       }
     }
-    // Dropdowns / search boxes: Options "How did you hear about us", an ordered "|" list (an old single
-    // value gets the former fallbacks Social Media | Job Board). `what` makes the setters log which one matched.
-    // Also "What brought you to this job posting?" (2Password; classified "referral" and left yellow), and a question
-    // the classifier calls referral whose options are sources (LinkedIn, Indeed, a job board, the company website).
+    // Dropdowns / search boxes: `what` makes the setters log which one matched. Also "What brought you to this job
+    // posting?"
     const sourceOpts = (ctx.options || []).some((t) => /\b(linkedin|indeed|glassdoor|handshake|job board|company website|careers? (page|site)|social media)\b/i.test(t));
     if (!REFERRER_Q.test(L) && T(/how did you (hear|learn|find)|^(application |referral |candidate |lead |job )?source$|\b(referral|candidate|application|lead|job) source\b|\bsource of (application|referral)\b|\bhow you (first )?(heard|learned|found)\b|\bwhere did you find (this|the|our)\b|\bwhere did you (first )?(hear|learn|find out) (about )?(this|the|our|us)\b|\bwhat brought you (to )?(this|our|us|the)\b/) ||
       (ctx.category === "referral" && sourceOpts && ["dropdown", "radio", "checkgroup"].includes(f.type))) {
@@ -2942,16 +2693,9 @@
       list.what = "how did you hear";
       return list;
     }
-    // Not an open-ended prompt that also asks for a link ("Tell us about a side project (GitHub link)"): a draft.
     // Link boxes (Melodex: "Link to something you built" got a paragraph): a single-line box whose label asks for a
-    // link gets one URL, never prose. LinkedIn / GitHub / portfolio / website labels keep the rules below; any other
-    // ("Link to something you built", "Project URL", "Link to your best work", "GitHub link to a project you built")
-    // gets your best project link: the first URL in Options "Projects to highlight", else GitHub, else the website.
-    // Blue; no link in the profile = yellow (never a draft or Claude).
-    // Not a link to something the company sent ("Exercise Submission (Shared URL)" on Parallax: their take-home).
-    // Social profiles ("X (formerly Twitter) URL", Instagram, Facebook, TikTok, ...; 2Password's X box got your GitHub):
-    // only a link to that network (a profile field for it, or your website when it's on that network); otherwise left
-    // blank (yellow when required), never another link, never Claude.
+    // link gets one URL, never prose. Not a link to something the company sent ("Exercise Submission (Shared URL)" on
+    // Parallax: their take-home).
     const SOCIAL = [["x", /\b(x|twitter)\b/, /(^|\/\/|\.)(x|twitter)\.com\//], ["instagram", /\binstagram\b/, /instagram\.com\//], ["facebook", /\bfacebook\b/, /facebook\.com\//], ["tiktok", /\btik ?tok\b/, /tiktok\.com\//], ["threads", /\bthreads\b/, /threads\.net\//], ["mastodon", /\bmastodon\b/, /mastodon/], ["bluesky", /\bbluesky\b/, /bsky\.app\//], ["youtube", /\byoutube\b/, /youtube\.com\//]];
     const social = L.length <= 60 && !/\b(linkedin|git ?hub)\b/.test(L) && /\b(url|profile|handle|link|account|username)\b/.test(L) ? SOCIAL.find(([, rx]) => rx.test(L)) : null;
     if (social && ["text", "textarea"].includes(f.type)) {
@@ -2964,13 +2708,13 @@
       }
       return v ? FIX(v) : f.required ? NEEDS : SKIP;
     }
-    // Generic link fields (Mapleforge, Greenhouse: "Additional links (optional)" with the helper text "Share any relevant
-    // links ... such as your GitHub, personal website, online portfolio, or other professional profiles" was "link field:
-    // no link in your profile", which offered only the website): additional / other / any relevant links, "Links",
-    // "Website / Portfolio", or a link box whose helper text asks for any relevant links / profiles. Your profile links
-    // not already used on this form, in order: GitHub, your website / portfolio, LinkedIn. "Used" = another field shows
-    // that URL, or the form has a field of its own for it (a LinkedIn / GitHub / website box). A single-line box gets the
-    // first unused one; a textarea gets them all, one per line. None left = yellow, never Claude.
+    // Generic link fields (Mapleforge, Greenhouse: "Additional links (optional)" with the helper text "Share any
+    // relevant links ... such as your GitHub, personal website, online portfolio, or other professional profiles" was
+    // "link field: no link in your profile", which offered only the website): additional / other / any relevant links,
+    // "Links", "Website / Portfolio", or a link box whose helper text asks for any relevant links / profiles. Your
+    // profile links not already used on this form, in order: GitHub, your website / portfolio, LinkedIn. "Used" =
+    // another field shows that URL, or the form has a field of its own for it (a LinkedIn / GitHub / website box). A
+    // single-line box gets the first unused one; a textarea gets them all, one per line.
     const GENERIC_LINK = /^(additional|other|any|relevant|more|extra|supporting|optional|personal)( (relevant|professional|online|personal))? (links?|urls?)\b|^(links?|urls?)( optional)?$|\b(additional|other|any|more|extra) (relevant |professional |online |personal )?(links|urls|websites|profiles)\b|^(personal )?(website|portfolio)( url| link)? ?(\/|or|and) ?(personal )?(portfolio|website)\b/;
     const descGeneric = !!f.desc && /\b(any|other|additional) (relevant |professional |online )?(links|urls|profiles)\b|\bsuch as your (github|git hub|website|personal website|portfolio)\b/.test(norm(f.desc));
     // Which of your links another field on this form already holds (`shown`: that URL in another field's value) or has a
@@ -3003,7 +2747,7 @@
       const use = f.type === "textarea" ? free : free.slice(0, 1);
       if (!namedLogged.has("genlink|" + f.label)) {
         namedLogged.add("genlink|" + f.label);
-        dbg(`generic link field: ${use.length ? `${use.map(([n, v]) => `${n} "${v.trim()}"`).join(", ")} (blue)` : "no unused link in your profile, left for you (never Claude)"}${why.length ? `; not used: ${why.join(", ")}` : ""}: ${f.label.slice(0, 80)}`);
+        dbg(`generic link field: ${use.length ? `${use.map(([n, v]) => `${n} "${v.trim()}"`).join(", ")} (blue)` : "no unused link in your profile, left for you"}${why.length ? `; not used: ${why.join(", ")}` : ""}: ${f.label.slice(0, 80)}`);
       }
       return use.length ? FIX(use.map(([, v]) => v.trim()).join("\n")) : NEEDS;
     }
@@ -3027,8 +2771,7 @@
     if (!openP && !notLinkAsk && M(/linkedin/)) return p.linkedin;
     if (!openP && !notLinkAsk && M(/github/)) return p.github;
     // Portfolio / website: your website, else GitHub as the substitute (blue), but never a link another field on this
-    // form already holds or has its own field for (Vantora: "Portfolio" got GitHub next to "GitHub URL"). No unused
-    // link: left blank (yellow only when required), never Claude.
+    // form already holds or has its own field for (Vantora: "Portfolio" got GitHub next to "GitHub URL").
     if (!openP && !notLinkAsk && (M(/personal website/) || (L.length <= 70 && f.type !== "radio" && f.type !== "dropdown" && PORTFOLIO_LINK.test(L)) || /^(other |personal )?website( url| link)?$/.test(L))) {
       const { url, shown, ownField } = linkUse();
       const why = [];
@@ -3044,7 +2787,7 @@
       }
       if (!namedLogged.has("portfolio|" + f.label)) {
         namedLogged.add("portfolio|" + f.label);
-        dbg(`link field (website / portfolio): ${v ? `"${v}" (${from}${from === "your website" ? "" : ", blue"})` : `no unused link in your profile, left ${f.required ? "for you (yellow, required)" : "blank"}, never Claude`}${why.length ? `; not used: ${why.join(", ")}` : ""}: ${f.label.slice(0, 80)}`);
+        dbg(`link field (website / portfolio): ${v ? `"${v}" (${from}${from === "your website" ? "" : ", blue"})` : `no unused link in your profile, left ${f.required ? "for you (yellow, required)" : "blank"}`}${why.length ? `; not used: ${why.join(", ")}` : ""}: ${f.label.slice(0, 80)}`);
       }
       if (!v) return f.required ? NEEDS : SKIP;
       return from === "your website" ? v : FIX(v);
@@ -3057,14 +2800,13 @@
       return MEANT(workedHereBefore(p), "previous worker", workedHereBefore(p) ? "the applicant has worked for this company before" : "the applicant has never worked for this company (nor as a contractor)");
 
     // Conditional visa questions ("If on F-1 visa, ...", "If you are on OPT / CPT / H-1B, ...", "If you require
-    // sponsorship, ..."; Similis's got the work-authorization "Yes"): they don't apply to a U.S. citizen. N/A
-    // ("Not applicable", "I am not on a visa") when offered, else No; blue, never Claude. Before the
+    // sponsorship, ..."; Similis's got the work-authorization "Yes"): they don't apply to a U.S. citizen. Before the
     // work-authorization / sponsorship rules, which must never answer them.
     const VISA_IF = /^if (you are |you re |youre |currently )?(currently )?(on|holding|in|hold|have) (an? |the )?(f ?1|j ?1|h ?1 ?b|h ?4|l ?1|l ?2|o ?1|tn|e ?3|opt|cpt|stem opt|student|work|non ?immigrant)\b|^if you (will |would |do |currently )?(now or in the future )?(require|need)( \w+){0,3} (sponsorship|visa)\b|^if (sponsorship|a visa) (is )?(required|needed)\b/;
     if (VISA_IF.test(L) && a.citizen === "Yes") {
       if (!namedLogged.has("visaif|" + f.label)) {
         namedLogged.add("visaif|" + f.label);
-        dbg(`visa follow-up: doesn't apply to a U.S. citizen (Options) -> N/A if offered, else No (blue): ${f.label.slice(0, 80)}`);
+        dbg(`visa follow-up: doesn't apply to a U.S. citizen (your profile) -> N/A if offered, else No (blue): ${f.label.slice(0, 80)}`);
       }
       if (f.type === "text" || f.type === "textarea") return FIX("N/A");
       if (f.type === "checkbox") return FIX(false);
@@ -3073,29 +2815,25 @@
     if (VISA_IF.test(L)) {
       if (!namedLogged.has("visaif|" + f.label)) {
         namedLogged.add("visaif|" + f.label);
-        dbg(`visa follow-up: not a U.S. citizen in Options, left for you (never the work-authorization answer, never Claude): ${f.label.slice(0, 80)}`);
+        dbg(`visa follow-up: not a U.S. citizen in your profile, left for you (never the work-authorization answer): ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
 
     // How long your work authorization is valid (Hollowgate, Ashby: "Approximately how long is your current work
-    // authorization valid?" [Less than 1 year, 1-2 years, 2+ years]: the work-authorization rule answered "Yes", FAIL): a
-    // duration, not a yes / no. A U.S. citizen (Options "US citizen" = Yes) has no expiry: the option meaning permanent /
-    // no expiration / not applicable, else the longest span offered (`authDurationChoice`); a text box gets "Does not
-    // expire (U.S. citizen)". Not a citizen (a visa's validity is yours) or not set: yellow, never Claude. Never the
-    // work-authorization Yes / No.
-    // Limits on your work authorization (see AUTH_LIMIT_Q): a yes / no question (or a choice field) about whether it is
-    // limited, restricted, time-limited or expires. Same basis as sponsorship: not needing sponsorship (Options) = No,
-    // blue; needing it or not set = yours, never Claude. "When / how long" questions go on to the duration rule below.
-    // Needing sponsorship or a new / renewed visa (BlackRidge: "... I will need a work visa to keep working after it ends")
-    // is the sponsorship question, not this one.
+    // authorization valid?" [Less than 1 year, 1-2 years, 2+ years]: the work-authorization rule answered "Yes", FAIL):
+    // a duration, not a yes / no. Never the work-authorization Yes / No. Limits on your work authorization (see
+    // AUTH_LIMIT_Q): a yes / no question (or a choice field) about whether it is limited, restricted, time-limited or
+    // expires. "When / how long" questions go on to the duration rule below. Needing sponsorship or a new / renewed
+    // visa (BlackRidge: "... I will need a work visa to keep working after it ends") is the sponsorship question, not
+    // this one.
     if (AUTH_LIMIT_Q.test(L) && !/^(when|how|what|until|which|by when|for how long)\b/.test(L) && !SPONSOR_ASK.test(L) &&
       !/\b(need|needs|require|requires)\b.{0,40}\b(obtain|renew|extend|transfer|a visa|work visa|work permit)\b/.test(L) &&
       (YES_NO_START.test(L) || /^(any )?(limitations?|restrictions?)\b/.test(L) || ["radio", "dropdown", "checkgroup"].includes(f.type)) && ["radio", "dropdown", "checkgroup", "text", "textarea"].includes(f.type)) {
       const none = a.sponsorship === "No";
       if (!namedLogged.has("authlimit|" + f.label)) {
         namedLogged.add("authlimit|" + f.label);
-        dbg(`work authorization limits (limitations / expiry, not the authorized yes / no): ${none ? `you don't need sponsorship (Options) -> No (blue)` : `sponsorship is ${a.sponsorship ? `"${a.sponsorship}"` : "not set"} in Options: your authorization's limits are yours, left for you (never sent to Claude)`}: ${f.label.slice(0, 80)}`);
+        dbg(`work authorization limits (limitations / expiry, not the authorized yes / no): ${none ? `you don't need sponsorship (your profile) -> No (blue)` : `sponsorship is ${a.sponsorship ? `"${a.sponsorship}"` : "not set"} in your profile: your authorization's limits are yours, left for you`}: ${f.label.slice(0, 80)}`);
       }
       if (!none) return NEEDS;
       if (f.type === "text" || f.type === "textarea") return FIX("No");
@@ -3107,7 +2845,7 @@
       const citizen = a.citizen === "Yes";
       if (!namedLogged.has("authvalid|" + f.label)) {
         namedLogged.add("authvalid|" + f.label);
-        dbg(`work authorization validity (a duration, not the yes / no answer): ${citizen ? "you are a U.S. citizen (Options): no expiration -> the permanent / longest option (blue)" : `US citizen is ${a.citizen ? "No" : "not set"} in Options: your visa's validity is yours, left for you (never sent to Claude)`}: ${f.label.slice(0, 80)}`);
+        dbg(`work authorization validity (a duration, not the yes / no answer): ${citizen ? "you are a U.S. citizen (your profile): no expiration -> the permanent / longest option (blue)" : `US citizen is ${a.citizen ? "No" : "not set"} in your profile: your visa's validity is yours, left for you`}: ${f.label.slice(0, 80)}`);
       }
       if (!citizen) return NEEDS;
       if (f.type === "text" || f.type === "textarea") return FIX("Does not expire (U.S. citizen)");
@@ -3126,9 +2864,6 @@
     const asksYesNoProof = ["radio", "dropdown", "checkbox"].includes(f.type) || (f.type === "text" && /^(if hired,? )?(can|will|would|are) you\b/.test(L));
     if (asksYesNoProof && T(/\b(proof|documentation|documents|evidence) of (your )?(eligibility|employment eligibility|work authori[sz]ation|authori[sz]ation to work|right to work|identity and (employment )?eligibility)|\b(provide|furnish|submit|present) (proof|documentation|documents|evidence)\b.*\b(eligib|authori[sz]|right to work)/))
       return FIXYES(a.workAuth, "work authorization");
-    // Work authorization / sponsorship naming only other countries ("Are you legally authorized to work in Canada?" got
-    // your U.S. Yes: neither rule read the country): your Options answers are about the United States; a question naming
-    // countries, none of them the U.S. (with or without "the": the U.S., USA, US), is yours, never Claude. Statements too.
     const workIn = (L.match(/\b(?:work|employment|employed|sponsorship|sponsor|visa)\b(?: \w+){0,4}? (?:in|within|for) (.*)$/) || [])[1] || "";
     const workCountries = workIn ? [...new Set(workIn.match(COUNTRY_RX) || [])] : [];
     const homeIsUS = !p.country || US_NAME.test(norm(p.country).replace(/^the /, "")) || /^united states/.test(norm(p.country));
@@ -3136,7 +2871,7 @@
       /authori[sz]ed to work|legally (authorized|eligible|permitted)|eligible to work|right to work|work authori[sz]ation|sponsor/.test(L)) {
       if (!namedLogged.has("workcountry|" + f.label)) {
         namedLogged.add("workcountry|" + f.label);
-        dbg(`work authorization / sponsorship for other countries: asks about [${workCountries.join(", ")}]; your Options answers are for the United States, left for you (never Claude): ${f.label.slice(0, 80)}`);
+        dbg(`work authorization / sponsorship for other countries: asks about [${workCountries.join(", ")}]; your profile answers are for the United States, left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
@@ -3154,7 +2889,7 @@
     if (!off("work authorization") && SPONSOR_ASK.test(L) && /\b(authori[sz]\w*|work|visa|immigration|employ\w*)\b/.test(L)) {
       if (!namedLogged.has("sponsorask|" + f.label)) {
         namedLogged.add("sponsorask|" + f.label);
-        dbg(`sponsorship question: ${off("sponsorship") ? "the sponsorship answer matched no option; " : "the sponsorship rule is off; "}never answered by the work-authorization rule, left for you (never sent to Claude): ${f.label.slice(0, 80)}`);
+        dbg(`sponsorship question: ${off("sponsorship") ? "the sponsorship answer matched no option; " : "the sponsorship rule is off; "}never answered by the work-authorization rule, left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
@@ -3162,15 +2897,8 @@
     if (!off("18 or older") && T(/18 years|at least 18|age of 18|over 18|older than 18|legal working age/)) return ruled("18 or older", FIXYES(a.over18, "18 or older"));
     // "Are you a current DataPilot customer?", "...a prospective customer or partner?": No (blue).
     if (["radio", "dropdown", "checkbox", "text"].includes(f.type) && /^(are|is) (you|your (company|employer|organi[sz]ation)) (currently )?(an? )?((current|existing|former|prospective|active) )*(\w+ ){0,3}(customer|client|partner|reseller|vendor)s?\b/.test(L) && !/domestic partner|life partner|partner of an? (current )?employee/.test(L) &&
-      // "Are you a Sherwood customer?" alone is product usage (yours, never Claude): only a business
-      // relationship (client, partner, reseller, vendor, a prospective customer, your company) is this rule.
       (/\b(client|partner|reseller|vendor)s?\b|\bprospective\b/.test(L) || /^is your\b/.test(L)))
       return MEANT(false, "customer / partner", "the applicant is not a customer, client, partner, reseller or vendor of this company");
-    // Willing to travel for work (fixed answer, overrides learned answers; Options "Willing to travel for work":
-    // As required (stored "Maximum") / With some limits / Within the country only / No; blank = left for you, never
-    // Claude). A travel question is never an office / location one (an Ashby radio, "This role involves travel to partner
-    // sites ... Which best describes your availability?", was classified relocation / office and the office rule searched
-    // its options for "New York").
     if (TRAVEL_Q.test(L) && !/relocat|commut/.test(L)) {
       const level = travelLevel(a.travel);
       const once = (msg) => {
@@ -3180,19 +2908,19 @@
         }
       };
       if (!level) {
-        once(`travel: "Willing to travel for work" is not set in Options, left for you (never sent to Claude): ${f.label.slice(0, 80)}`);
+        once(`travel: "Willing to travel for work" is not set in your profile, left for you: ${f.label.slice(0, 80)}`);
         return NEEDS;
       }
       const isText = f.type === "text" || f.type === "textarea";
       if (isText) {
         const txt = { max: "Yes, as the role requires", limits: "Yes, with some limits (such as advance notice or trip length)", domestic: "Yes, within the country only", no: "No" }[level];
-        once(`travel: ${TRAVEL_NAMES[level]} in Options -> "${txt}" (blue): ${f.label.slice(0, 80)}`);
+        once(`travel: ${TRAVEL_NAMES[level]} in your profile -> "${txt}" (blue): ${f.label.slice(0, 80)}`);
         return FIX(txt);
       }
       if (f.type === "checkbox") return FIX(level !== "no");
       const choose = (texts) => {
         const pick = travelPick(texts, level, f.label);
-        once(`travel: ${TRAVEL_NAMES[level]} in Options; options [${(texts || []).map((t) => String(t).slice(0, 50)).join(" | ")}] -> ${pick ? `"${pick}" (blue)` : "none says it, left for you (never sent to Claude)"}: ${f.label.slice(0, 80)}`);
+        once(`travel: ${TRAVEL_NAMES[level]} in your profile; options [${(texts || []).map((t) => String(t).slice(0, 50)).join(" | ")}] -> ${pick ? `"${pick}" (blue)` : "none says it, left for you"}: ${f.label.slice(0, 80)}`);
         return pick;
       };
       return FIX({ choose, text: level === "no" ? "No" : "Yes", what: `willing to travel (${TRAVEL_NAMES[level]})` });
@@ -3202,11 +2930,9 @@
       if (exact || f.type === "text" || f.type === "textarea") return FIX(exact || "No, I have no employment restrictions.");
       return MEANT(false, "employment restrictions", "the applicant has no non-compete, non-solicit or other employment restrictions");
     }
-    // Relocation, unless it's also an office question ("open to commuting to our NYC or San Francisco office,
-    // or willing to relocate to either location?"): then the office rule below decides.
-    // "Which locations would you be interested in relocating to?" as checkboxes (Nimbus: [New York, NY, San Francisco,
-    // CA]): the options in your accepted locations (office locations + application locations, same city), blue;
-    // none = yellow. Not the yes / no relocation answer.
+    // Relocation, unless it's also an office question ("open to commuting to our NYC or San Francisco office, or
+    // willing to relocate to either location?"): then the office rule below decides. Not the yes / no relocation
+    // answer.
     if (f.type === "checkgroup" && /relocat/.test(L) && /\b(locations?|cities|city|offices?|where|which)\b/.test(L)) {
       const accepted = [a.officeMetro?.trim() || DEFAULT_OFFICE_METRO, appLocation(p).list].filter(Boolean).join(" | ");
       if (!namedLogged.has("reloccities|" + f.label)) {
@@ -3229,11 +2955,10 @@
         }
         return FIX({ choose: (texts) => yesOption("relocation local", texts, p)?.text || null, text: "Yes", what: "relocation (local)" });
       }
-      // Your setting, or yours to answer: a blank relocate setting is yellow, never Claude.
       if (!a.relocate) {
         if (!namedLogged.has("relocblank|" + f.label)) {
           namedLogged.add("relocblank|" + f.label);
-          dbg(`relocation: no relocate setting in Options, left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+          dbg(`relocation: no relocate setting in your profile, left for you: ${f.label.slice(0, 80)}`);
         }
         return NEEDS;
       }
@@ -3243,15 +2968,11 @@
       namedLogged.add("reloc|" + f.label);
       dbg(`relocation and office attendance rules both match; the office attendance rule decides: ${f.label.slice(0, 80)}`);
     }
-    // Office attendance: Yes (blue) when the JOB is in the accepted metro list (Options, default NYC
-    // metro), otherwise left yellow (never learned / Claude). ctx.job = shared/job.js jobInfo().
-    // Office attendance mentioning remote ("Are you open to hybrid or remote work?"): yours, never Claude.
-    // A short title label ("In-Office Work") whose description asks the question: the description counts.
-    // Only the part of the description about the office (f.desc is normalized, so no sentences: the words around the
-    // match), not the whole helper text: a long one made label + description too long for the branch below, which
-    // then returned nothing without a word (Remedy AI).
-    // Its question first ("are / will / can you ..." up to 200 characters, when that's about the office), else 200
-    // characters from where the office wording starts.
+    // Office attendance: A short title label ("In-Office Work") whose description asks the question: the description
+    // counts. Only the part of the description about the office (f.desc is normalized, so no sentences: the words
+    // around the match), not the whole helper text: a long one made label + description too long for the branch below,
+    // which then returned nothing without a word (Remedy AI). Its question first ("are / will / can you ..." up to 200
+    // characters, when that's about the office), else 200 characters from where the office wording starts.
     const descPart = () => {
       const d = String(f.desc);
       const cut = (i) => {
@@ -3264,18 +2985,16 @@
       return m ? cut(m.index) : d;
     };
     const LQ = f.desc && L.length <= 150 && !OFFICE_Q.test(L) && OFFICE_Q.test(f.desc) ? `${L} ${descPart()}` : L;
-    // Classified "relocation / office" with Yes / No options (no relocation in it): office attendance.
     const officeAsk = OFFICE_Q.test(LQ) || !!placeQ || (forcedOffice && optYesNo && !/relocat/.test(L));
     if (officeAsk && /remote/.test(LQ) && LQ.length <= 260 && ["radio", "dropdown", "checkbox", "checkgroup", "text", "textarea"].includes(f.type)) {
       if (!namedLogged.has("office|" + f.label)) {
         namedLogged.add("office|" + f.label);
-        dbg(`office attendance: mentions remote, left for you (never Claude): ${f.label.slice(0, 80)}`);
+        dbg(`office attendance: mentions remote, left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
     // Checkbox groups too (Ashby, Cascade Research: "Are you able to work onsite in NYC?" as Yes / No boxes).
     if (officeAsk && LQ.length <= 260 && ["radio", "dropdown", "checkbox", "checkgroup", "text", "textarea"].includes(f.type)) {
-      // Your office locations (Options, default NYC metro) plus your accepted application locations.
       const accepted = [a.officeMetro?.trim() || DEFAULT_OFFICE_METRO, appLocation(p).list].filter(Boolean).join(" | ");
       // The office the question names ("work from our Brooklyn, NY office five days a week") decides;
       // otherwise the job's location.
@@ -3334,22 +3053,19 @@
       if (!namedLogged.has("office|" + f.label)) {
         namedLogged.add("office|" + f.label);
         dbg(`office attendance${LQ !== L ? " (from the description)" : ""}: ${why}; ` +
-          (hit ? `"${hit.part}" matches "${hit.e}", answering Yes (blue)` : placeQ ? "not in your office locations and not where you live, left for you (never sent to Claude)" : "not in your office locations, left for you"));
+          (hit ? `"${hit.part}" matches "${hit.e}", answering Yes (blue)` : placeQ ? "not in your office locations and not where you live, left for you" : "not in your office locations, left for you"));
       }
-      // The Yes with its meaning: the matching office, picked with the shared place matcher (Tidewater: a bare "Yes" to the
-      // meaning mapper let Haiku pick San Francisco for "Which of our office locations would you be open to working from?").
       if (hit && ["radio", "dropdown", "checkgroup"].includes(f.type)) f.yesAlt = officeAlt(hit, accepted, p);
       return hit ? FIX(f.type === "checkbox" ? true : "Yes") : NEEDS;
     }
     // Matched but not decided above (a field type it doesn't fill, or a question over 260 characters): every office
-    // question the rule matches ends with an answer or a reason. A choice field is left for you, never Claude; a long
-    // text / textarea is an essay prompt that mentions the office, left to the normal rules (drafts).
+    // question the rule matches ends with an answer or a reason.
     if (officeAsk) {
       const essay = ["text", "textarea"].includes(f.type);
       if (!namedLogged.has("office|" + f.label)) {
         namedLogged.add("office|" + f.label);
         dbg(`office attendance: matched, but ${LQ.length > 260 ? `the question is too long to read as one (${LQ.length} characters)` : `a ${f.type} field isn't one it fills`}; ` +
-          `${essay ? "left to the normal rules" : "left for you, never sent to Claude"}: ${f.label.slice(0, 80)}`);
+          `${essay ? "left to the normal rules" : "left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!essay) return NEEDS;
     }
@@ -3357,15 +3073,6 @@
     // \b around itar: unbounded, it matched inside "mil-itar-y" and answered DoD/military questions "Yes".
     // ITAR / export control as your status, not experience with it ("Do you have experience with export control compliance?").
     if (T(/u s person|\bus person\b/) || (T(/\bitar\b|export control|export regulation/) && !/\b(experience|familiar|familiarity|knowledge|worked (with|on)|exposure|background in)\b/.test(L))) return FIXYES(a.usPerson, "U.S. person");
-    // Clearance questions with worded options (Notional: "Do you presently hold an active U.S. security clearance, or are
-    // you eligible to obtain one?" [Yes, I hold an active clearance | Yes, I'm eligible | No]: the eligibility setting's
-    // "Yes" picked the first "Yes ..." option, which says you hold one). Each option is read for what it CLAIMS: "hold /
-    // held / have / active / current" = holding one (Options "Currently hold a clearance", `answers.clearance`),
-    // "eligible / able / willing / obtain" = eligibility (`answers.clearanceEligible`), a leading No / not = the claim
-    // denied; a bare "No" denies what the question asks. The option whose claims are all true for you is chosen, the
-    // one claiming most first; a needed answer blank in Options, or no true option, = yellow. Never "starts with Yes".
-    // Also past clearances ("If you have held a U.S. security clearance in the past, what level?"): never held = the
-    // "N/A / never held / none" option only, no level; held one = yellow (the level is yours).
     if (/\bclearance\b/.test(L) && ["radio", "dropdown", "checkgroup"].includes(f.type)) {
       const asksHold = /\b(hold|possess|maintain)\b( \S+){0,9} clearance\b|\b(active|current) (\S+ ){0,4}clearance\b|\bhave (an? |any )?(active |current )?(\S+ ){0,3}clearance\b/.test(L) && !/\bif you have held\b|\bin the past\b|\bpreviously held\b/.test(L);
       const asksElig = /\b(eligible|eligibility|able to obtain|willing to obtain|obtain)\b/.test(L);
@@ -3375,7 +3082,7 @@
         const never = facts.hold === "No";
         if (!namedLogged.has("clrpast|" + f.label)) {
           namedLogged.add("clrpast|" + f.label);
-          dbg(`past clearance level: ${never ? "never held one (Options: currently hold a clearance No) -> the N/A / never held option (blue)" : `clearance "${facts.hold || "not set"}" in Options, left for you`}: ${f.label.slice(0, 80)}`);
+          dbg(`past clearance level: ${never ? "never held one (your profile: currently hold a clearance No) -> the N/A / never held option (blue)" : `clearance "${facts.hold || "not set"}" in your profile, left for you`}: ${f.label.slice(0, 80)}`);
         }
         if (!never) return NEEDS;
         const NONE = /\b(n ?a|not applicable|never held|have never|have not held|none)\b/;
@@ -3413,28 +3120,21 @@
         };
         if (!namedLogged.has("clrmeaning|" + f.label)) {
           namedLogged.add("clrmeaning|" + f.label);
-          dbg(`clearance options by meaning: hold a clearance "${facts.hold || "not set"}", eligible "${facts.elig || "not set"}" (Options); the option whose claims are true (blue): ${f.label.slice(0, 80)}`);
+          dbg(`clearance options by meaning: hold a clearance "${facts.hold || "not set"}", eligible "${facts.elig || "not set"}" (your profile); the option whose claims are true (blue): ${f.label.slice(0, 80)}`);
         }
         return FIX({ choose, text: "", what: "clearance (by meaning)" });
       }
     }
-    // "What is your preferred programming language for interviews?" (Notional, went to Claude): Options "Preferred
-    // interview language" (`answers.interviewLanguage`, e.g. Python), blue; blank = yellow; never Claude.
+    // "What is your preferred programming language for interviews?"
     if (/\b(programming|coding) language\b.{0,40}\b(interview|technical (screen|assessment)|coding (challenge|assessment|exercise))s?\b|\blanguage (for|in|during) (the |your |our )?(technical |coding )?interviews?\b|\binterview(ing)? language\b/.test(L) && ["text", "textarea", "radio", "dropdown", "checkgroup"].includes(f.type)) {
-      // A textarea too (Notional's second run: the classifier called it open-ended and Sonnet wrote a paragraph): just the value.
       const v = a.interviewLanguage?.trim();
       if (!namedLogged.has("ilang|" + f.label)) {
         namedLogged.add("ilang|" + f.label);
-        dbg(`interview language: ${v ? `"${v}" from Options (blue)` : "Preferred interview language not set in Options, left for you (never Claude)"}: ${f.label.slice(0, 80)}`);
+        dbg(`interview language: ${v ? `"${v}" from your profile (blue)` : "Preferred interview language not set in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!v) return NEEDS;
       return FIX(["text", "textarea"].includes(f.type) ? splitAlts(v)[0] || v : splitAlts(v));
     }
-    // Securities licenses / registrations (Steadfast: four FINRA questions went to Claude, which said Yes): Options
-    // "Securities licenses / registrations" (`answers.securitiesLicenses`, default None; e.g. "SIE, Series 7"). None =
-    // No on every yes / no ("Are you currently FINRA registered?", the SIE exam, Series licenses), "None" in a text box.
-    // Listed: a text box gets the list; the SIE question Yes when SIE is listed; Series / registered Yes when a Series
-    // is listed, else No; anything else yellow. Blue, never Claude, never learned.
     if (SECURITIES_Q.test(L) && ["text", "textarea", "radio", "dropdown", "checkgroup"].includes(f.type)) {
       const v = String(a.securitiesLicenses || "").trim();
       const none = !v || /^(none|no|n ?a|not applicable)$/i.test(norm(v));
@@ -3449,30 +3149,28 @@
       else if (/\bseries\b|\bregistered\b|\bregistrations?\b|\blicen[cs]ed?\b|\blicen[cs]es\b/.test(L)) ans = series ? "Yes" : "No";
       if (!namedLogged.has("sec|" + f.label)) {
         namedLogged.add("sec|" + f.label);
-        dbg(`securities licenses: ${none ? "none" : `"${v}"`} in Options${ans ? ` -> ${ans} (blue)` : ", can't tell for this question; left for you (never Claude)"}: ${f.label.slice(0, 80)}`);
+        dbg(`securities licenses: ${none ? "none" : `"${v}"`} in your profile${ans ? ` -> ${ans} (blue)` : ", can't tell for this question; left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!ans) return NEEDS;
       if (ans === "Yes" || ans === "No") return MEANT(ans === "Yes", "securities licenses", ans === "Yes" ? `the applicant holds these securities licenses / registrations: ${v}` : "the applicant holds no securities licenses or registrations");
       return FIX(ans);
     }
-    // "Did You Graduate?" (Steadfast, prefilled Yes): from your education, not the form: the expected graduation ahead = No,
-    // passed = Yes; blue, never Claude. A question naming a technical / high school stays with that rule (yours).
+    // "Did You Graduate?" A question naming a technical / high school stays with that rule (yours).
     if (/^(did|have) you graduate(d)?\??$|^graduated\??$|^(did|have) you graduate(d)? (from )?(college|university|your (degree|program))\??$/.test(L) && ["radio", "dropdown", "checkgroup"].includes(f.type)) {
       const now = studentNow(p);
       if (!namedLogged.has("grad?|" + f.label)) {
         namedLogged.add("grad?|" + f.label);
-        dbg(`did you graduate: ${now === null ? "no expected graduation date in Options, left for you" : `expected graduation ${p.expectedGraduation} is ${now ? "ahead -> No" : "past -> Yes"} (blue)`}: ${f.label.slice(0, 80)}`);
+        dbg(`did you graduate: ${now === null ? "no expected graduation date in your profile, left for you" : `expected graduation ${p.expectedGraduation} is ${now ? "ahead -> No" : "past -> Yes"} (blue)`}: ${f.label.slice(0, 80)}`);
       }
       return now === null ? NEEDS : MEANT(!now, "did you graduate", now ? `the applicant has not graduated yet (expected ${p.expectedGraduation})` : `the applicant graduated (${p.expectedGraduation})`);
     }
-    // "Are you eligible to obtain a U.S. security clearance?", "able / willing to obtain a clearance": Options
-    // "Eligible to obtain a US security clearance" (`answers.clearanceEligible`), blue; blank = yellow; never
-    // Claude. Holding one now stays with the clearance answer below.
+    // "Are you eligible to obtain a U.S. security clearance?", "able / willing to obtain a clearance": Holding one now
+    // stays with the clearance answer below.
     if (/\b(eligible|able|willing)\b.{0,30}\b(obtain|get|receive|be granted|apply for)\b.{0,60}\bclearance\b|\bclearance eligib|\beligib\w* (for|to obtain) (a |an )?(\w+ ){0,5}clearance\b/.test(L) && !/\b(currently|now) (hold|have|possess)\b/.test(L)) {
       const v = a.clearanceEligible?.trim();
       if (!namedLogged.has("clrelig|" + f.label)) {
         namedLogged.add("clrelig|" + f.label);
-        dbg(`clearance eligibility: ${v ? `"${v}" from Options (blue)` : "not set in Options, left for you"}: ${f.label.slice(0, 80)}`);
+        dbg(`clearance eligibility: ${v ? `"${v}" from your profile (blue)` : "not set in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!v) return NEEDS;
       return FIX(f.type === "checkbox" ? v === "Yes" : v);
@@ -3480,9 +3178,8 @@
     // "Do you hold an active U.S. Government Security Clearance?" has words between "hold" and "clearance".
     if (T(/\b(have|hold|possess|maintain)\b( \S+){0,9} clearance\b/) && !/obtain|willing|able to|eligib/.test(L)) return FIXYES(a.clearance, "security clearance");
 
-    // Languages you speak as a checkbox group ("Language Skill(s) (Check all that apply)"): every profile
-    // language (name or alias) listed is checked, a code in parentheses ignored ("English (ENG)"). Blue; none
-    // listed = yellow; never Claude.
+    // Languages you speak as a checkbox group ("Language Skill(s) (Check all that apply)"): every profile language
+    // (name or alias) listed is checked, a code in parentheses ignored ("English (ENG)").
     if (f.type === "checkgroup" && /\blanguages?\b/.test(L) && !/programming|coding|computer|software/.test(L)) {
       const names = (p.languages || []).flatMap((l) => [l.name, ...(Array.isArray(l.aliases) ? l.aliases : splitAlts(String(l.aliases || "").replace(/,/g, "|")))]).filter(Boolean);
       if (!namedLogged.has("langs|" + f.label)) {
@@ -3491,10 +3188,8 @@
       }
       return names.length ? FIX({ checkAll: [...new Set(names)], what: "languages" }) : NEEDS;
     }
-    // "Which university are you currently attending / did you last attend?": the school rule (names, aliases,
-    // search keyword), blue, never Claude. (Ashby / Lever send whole-label school questions to the education
-    // step first: AAF.EDU_LABEL.)
-    // Also "Which institution do you attend?" (2Password; classified education status and left yellow).
+    // (Ashby / Lever send whole-label school questions to the education step first: AAF.EDU_LABEL.) Also "Which
+    // institution do you attend?"
     if (/\b(which|what) (school|university|college|institution|educational institution) (are you (currently )?attending|do you (currently )?attend|did you (last )?attend|are you (currently )?enrolled|do you (currently )?go to)\b/.test(L) ||
       (ctx.category === "education status" && ["text", "dropdown", "multi"].includes(f.type) && /\b(school|university|college|institution)\b/.test(L) && !SCHOOL_NOT_LISTED.test(L))) {
       const x = (p.education || [])[0];
@@ -3506,19 +3201,8 @@
       const aliases = /\|/.test(x.schoolAliases || "") ? splitAlts(x.schoolAliases) : String(x.schoolAliases || "").split(",").map((t) => t.trim()).filter(Boolean);
       return FIX(f.type === "dropdown" || f.type === "multi" ? { school: [x.school, ...aliases.filter((n) => norm(n) !== norm(x.school))], search: x.schoolSearch?.trim() || schoolKeyword(x.school) } : x.school);
     }
-    // Graduation month / year / term / date asked with a prompt (Hollowgate, Ashby: "Please select your graduation
-    // month" / "... graduation year" (dropdowns) were "classified education status: no education rule took this
-    // question"): the prompt ("please select / choose / enter your", "what is your", "your") set aside, a label that is
-    // "(expected) graduation month | year | term | semester | date" or "month | year | term of graduation" gets it from the
-    // expected graduation date: month -> May | 05 | 5, year -> 2027 | Class of 2027, term / semester / date -> the
-    // graduation choice (Spring 2027 ...; a text box the words "Spring 2027" / the date). Blue, never Claude. (The form
-    // portals send these labels to the education step, which fills them the same way; this is the main-pass rule for
-    // Workday and any field the step didn't take.)
     const Lg = L.replace(/^(please )?(select|choose|enter|provide|indicate|pick|specify|input|tell us) (your |the |an? )?/, "").replace(/^(what is |whats |what was )?(your |my )/, "");
     // Also a completion year and a UG / PG prefix ("UG/PG Completion Year", Fernhollow's second job, was left for you).
-    // Past tense too ("Which year did you graduate?", Fernhollow's second job, was "classified education status: left for
-    // you"; "When did you graduate?", "In what year did you complete your degree?"): the year, or the full date in the
-    // label's format when it asks for one ("(MM/YYYY)", "date").
     const PAST_GRAD = /^(in )?(which|what) year did you (graduate|complete (your )?(degree|studies))\b|^when did you (graduate|complete (your )?(degree|studies))\b|^year (you )?graduated$/;
     const pastGrad = PAST_GRAD.test(Lg) && !/^(are|do|have|will|is|would|can|could) you\b/.test(Lg);
     const pastAsksDate = pastGrad && (/\b(mm|dd|yyyy)\b/i.test(`${f.ctrl?.getAttribute?.("placeholder") || ""} ${f.label || ""}`) || /\bdate\b/.test(Lg));
@@ -3545,14 +3229,12 @@
       else v = gradPart === "date" ? gradText(f, p.expectedGraduation ? p : { ...p, expectedGraduation: m ? `${String(m).padStart(2, "0")}/${y}` : y }) : m ? `${m <= 5 ? "Spring" : m <= 8 ? "Summer" : "Fall"} ${y}` : y;
       if (!namedLogged.has("gradpart|" + f.label)) {
         namedLogged.add("gradpart|" + f.label);
-        dbg(`graduation ${gradPart}: ${v === undefined ? `no expected graduation ${gradPart === "month" && y ? "month" : "date"} in Options, left for you (never sent to Claude)` : `${gradPart === "month" ? MONTHS_G[m - 1] : gradPart === "year" ? y : typeof v === "string" ? v : `the option for ${m ? MONTHS_G[m - 1] + " " : ""}${y}`} (${p.expectedGraduation ? `expected graduation ${p.expectedGraduation}` : `your education's end date ${m ? m + "/" : ""}${y}`}, blue)`}: ${f.label.slice(0, 80)}`);
+        dbg(`graduation ${gradPart}: ${v === undefined ? `no expected graduation ${gradPart === "month" && y ? "month" : "date"} in your profile, left for you` : `${gradPart === "month" ? MONTHS_G[m - 1] : gradPart === "year" ? y : typeof v === "string" ? v : `the option for ${m ? MONTHS_G[m - 1] + " " : ""}${y}`} (${p.expectedGraduation ? `expected graduation ${p.expectedGraduation}` : `your education's end date ${m ? m + "/" : ""}${y}`}, blue)`}: ${f.label.slice(0, 80)}`);
       }
       // A date keeps the graduation-date rule's outlining (not blue); month / year / term are blue like the year rule, and
       // so is a past-tense question's date ("When did you graduate? (MM/YYYY)").
       return v === undefined ? NEEDS : gradPart === "date" && !pastGrad ? v : FIX(v);
     }
-    // "Intended graduation year", "Graduation year", "Year of graduation": the year of the expected graduation
-    // date, blue, never Claude.
     if (/\b(intended|expected|anticipated|projected) (graduation|grad) year\b|^(graduation|grad) year$|\byear of (expected |anticipated )?graduation\b|\bwhat year (will|do) you (expect to )?graduate\b/.test(L) && p.expectedGraduation && !["checkbox", "checkgroup", "date"].includes(f.type)) {
       const y = String(parseDate(p.expectedGraduation).year || "");
       if (y) {
@@ -3575,8 +3257,6 @@
       }
       return FIX(f.type === "date" ? t : dateInFormat(f, t));
     }
-    // Classified EEO whose label didn't name the attribute: the options say which (veteran / disability / gender / race /
-    // orientation wordings), and the question goes to that rule (Options settings; blank = yellow).
     if (ctx.category === "EEO" && (ctx.options || []).length && !ctx.eeoAs) {
       const o = ctx.options.map(norm).join(" | ");
       const kind = /\bveteran\b/.test(o) ? "Veteran status" : /\bdisabilit/.test(o) ? "Disability status" : /\b(heterosexual|straight|lesbian|gay|bisexual|queer)\b/.test(o) ? "Sexual orientation" :
@@ -3589,29 +3269,26 @@
         return profileValue({ ...f, label: kind, nl: norm(kind) }, p, { ...ctx, eeoAs: kind });
       }
     }
-    // Accommodation requests ("Is there anything you'd like to share with us ... that would help us accommodate you during
-    // the interview process?", "Do you require any accommodations?"): yours, left yellow, never Claude or a draft. Not the
-    // essential-functions question ("... with or without reasonable accommodation").
-    // A request for one ("help us accommodate you", "need an accommodation", "accommodations ... interview"), not
-    // "accommodating a stakeholder's request".
+    // Not the essential-functions question ("... with or without reasonable accommodation"). A request for one ("help
+    // us accommodate you", "need an accommodation", "accommodations ... interview"), not "accommodating a stakeholder's
+    // request".
     if ((/\baccommodate you\b|\b(need|require|request)\w* (an? |any )?(reasonable )?accommodations?\b/.test(L) || /\baccommodations?\b.{0,60}\b(interview|hiring|recruit\w*|application|process|disabilit\w*|need|require|request)/.test(L)) && !/\bwith or without\b/.test(L)) {
       if (!namedLogged.has("accom|" + f.label)) {
         namedLogged.add("accom|" + f.label);
-        dbg(`accommodations: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+        dbg(`accommodations: left for you: ${f.label.slice(0, 80)}`);
       }
       return NEEDS;
     }
-    // Voluntary disclosures / self-identify. On text fields only the LABEL counts, never the field's name:
-    // Lever's CC-305 "Date" is named eeo[disabilitySignatureDate] and got "No, I do not have a disability".
-    // EEO / demographic questions never go to Claude or drafts: an Options setting, else yellow (`NEEDS`).
-    // A text box only when the question asks for the attribute itself (a short label, not "Is there anything you'd like
-    // to share ... such as your pronouns or gender identity ... help us accommodate you?", which got "Female" on 2Password).
+    // Voluntary disclosures / self-identify. On text fields only the LABEL counts, never the field's name: Lever's
+    // CC-305 "Date" is named eeo[disabilitySignatureDate] and got "No, I do not have a disability". A text box only
+    // when the question asks for the attribute itself (a short label, not "Is there anything you'd like to share ...
+    // such as your pronouns or gender identity ... help us accommodate you?", which got "Female" on 2Password).
     const EE = (rx) => (["text", "textarea"].includes(f.type) ? L.length <= 80 && !/\b(anything|share|tell us|describe|explain)\b/.test(L) && rx.test(L) : T(rx));
     const eeoOut = (what, v) => {
       const blank = v == null || v === "" || (Array.isArray(v) && !v.length);
       if (blank && !namedLogged.has("eeo|" + f.label)) {
         namedLogged.add("eeo|" + f.label);
-        dbg(`EEO (${what}): not set in Options, left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+        dbg(`EEO (${what}): not set in your profile, left for you: ${f.label.slice(0, 80)}`);
       }
       return blank ? NEEDS : v;
     };
@@ -3625,11 +3302,10 @@
     // transgender "No" answered it): that's the LGBTQ+ membership rule below.
     const LGBTQ_MEMBER = /\b(identify|identifies|consider yourself|self identify)\b.{0,40}\blgbt|\blgbt\S* (community|member)/;
     if (/\btransgender\b|\btrans\b|\bassigned at birth\b|\bgender identity (is )?(the same|different|differs?)\b/.test(L) && !LGBTQ_MEMBER.test(L)) return eeoChoice("transgender", e.transgender);
-    // LGBTQ+ membership ("Do you identify as part of the LGBTQ+ community?": Yes / No / Questioning / I don't
-    // wish to answer): a yes / no, not an orientation. Options "Identify as LGBTQ+" when set; otherwise derived:
-    // Yes when the orientation setting's first value is an LGBTQ+ identity or transgender is Yes; No when the
-    // orientation is heterosexual / straight (or No) and transgender is No; the decline option when the
-    // orientation setting itself is a prefer-not answer; anything else yellow. Never "Questioning".
+    // LGBTQ+ membership ("Do you identify as part of the LGBTQ+ community?": Yes / No / Questioning / I don't wish to
+    // answer): a yes / no, not an orientation. Yes when the orientation setting's first value is an LGBTQ+ identity or
+    // transgender is Yes; No when the orientation is heterosexual / straight (or No) and transgender is No; the decline
+    // option when the orientation setting itself is a prefer-not answer; anything else yellow. Never "Questioning".
     if (LGBTQ_MEMBER.test(L) && !/\bsexual orientation\b/.test(L)) {
       const DECL = ["I don't wish to answer", "I do not wish to answer", "I prefer not to answer", "Prefer not to say", "Prefer not to answer", "Decline to self-identify", "Decline"];
       const first = (v) => splitAlts(v || "")[0] || "";
@@ -3641,7 +3317,7 @@
       let why = "";
       if (over) {
         ans = /^yes/.test(over) ? "Yes" : /^no\b/.test(over) ? "No" : decline(over) ? "decline" : "";
-        why = `"Identify as LGBTQ+" = ${e.lgbtqMember} in Options`;
+        why = `"Identify as LGBTQ+" = ${e.lgbtqMember} in your profile`;
       } else if (/\b(lesbian|gay|bisexual|bi|queer|pansexual|asexual|aromantic|demisexual|homosexual|two spirit|lgbt\S*)\b/.test(o) || /^yes\b|^transgender\b/.test(tr)) {
         ans = "Yes";
         why = `orientation "${first(e.lgbtq)}", transgender "${first(e.transgender) || "not set"}"`;
@@ -3654,7 +3330,7 @@
       } else why = `orientation "${first(e.lgbtq) || "not set"}", transgender "${first(e.transgender) || "not set"}": can't tell`;
       if (!namedLogged.has("lgbtqm|" + f.label)) {
         namedLogged.add("lgbtqm|" + f.label);
-        dbg(`LGBTQ+ membership: ${why} -> ${ans ? (ans === "decline" ? "the decline option" : ans) + (over ? "" : " (blue)") : "left for you, never sent to Claude"}: ${f.label.slice(0, 80)}`);
+        dbg(`LGBTQ+ membership: ${why} -> ${ans ? (ans === "decline" ? "the decline option" : ans) + (over ? "" : " (blue)") : "left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!ans) return NEEDS;
       const v = ["text", "textarea"].includes(f.type)
@@ -3663,22 +3339,20 @@
       return over ? v : FIX(v);
     }
     if (/\bsexual orientation\b|\blgbt\w*|\bqueer\b|\b(gay|lesbian|bisexual)\b/.test(L)) return eeoChoice("LGBTQ+ / sexual orientation", e.lgbtq);
-    // Age ("What is your current age?" with ranges, "Age range", "What is your age?"): computed from Options
-    // "Birth month / year", blue. Ranges: the option holding the age; exact-age fields: the age. In the
-    // birth month the age is one of two; a range edge between them, or an exact-age field, is left yellow.
-    // "Are you at least 18 years of age?" is the over-18 fixed answer (above).
+    // Ranges: the option holding the age; exact-age fields: the age. In the birth month the age is one of two; a range
+    // edge between them, or an exact-age field, is left yellow. "Are you at least 18 years of age?" is the over-18
+    // fixed answer (above).
     if ((/\b(age range|age group|current age|your age|how old)\b|^age$/.test(L)) && !/\b18\b|legal (working )?age/.test(L)) {
       const ages = ageCandidates(e.birthMonth);
       const isText = ["text", "textarea", "number"].includes(f.type);
       if (!namedLogged.has("age|" + f.label)) {
         namedLogged.add("age|" + f.label);
-        dbg(`age: ${ages ? `born ${e.birthMonth} -> ${ages.join(" or ")}${ages.length > 1 ? " (your birth month: the birthday may still be ahead)" : ""}` : "Birth month / year not set in Options"}${!ages || (isText && ages.length > 1) ? ", left for you, never sent to Claude" : ""}: ${f.label.slice(0, 80)}`);
+        dbg(`age: ${ages ? `born ${e.birthMonth} -> ${ages.join(" or ")}${ages.length > 1 ? " (your birth month: the birthday may still be ahead)" : ""}` : "Birth month / year not set in your profile"}${!ages || (isText && ages.length > 1) ? ", left for you" : ""}: ${f.label.slice(0, 80)}`);
       }
       if (!ages || (isText && ages.length > 1)) return NEEDS;
       return FIX(isText ? String(ages[0]) : { choose: ageChoice(ages), text: String(ages[0]), what: "age" });
     }
-    // "Which of the following communities do you belong to? Please select all that apply.": Options
-    // "Communities" (every listed option is checked).
+    // "Which of the following communities do you belong to? Please select all that apply.":
     if (/\bcommunit(y|ies)\b.{0,30}\b(belong|identify|part of|member)/.test(L)) {
       const names = splitAlts(e.communities || "");
       if (!names.length || f.type !== "checkgroup") return eeoChoice("communities", e.communities);
@@ -3696,18 +3370,15 @@
     }
     if (EE(/hispanic|latino/)) return eeoOut("Hispanic / Latino", e.hispanic);
     if (EE(/\brace\b(?! conditions?)|ethnic/)) {
-      // Race preference list (Options; overrides Race when set): exact options first, then the broad
-      // category, never a different subgroup (HCT: "Asian" picked "East Asian").
       const prefs = splitAlts(e.racePrefs || "");
       return eeoOut("race", prefs.length ? { choose: raceChoice(prefs), text: prefs[0], what: "race" } : e.race);
     }
-    // "What is your military status?", "Military / veteran status", "Service status": from Options
-    // "Ever served in the US Armed Forces". Never served = the first "not a veteran" option, blue.
+    // Never served = the first "not a veteran" option, blue.
     if (["dropdown", "radio", "checkgroup", "text"].includes(f.type) && /\bmilitary (or )?(veteran )?status\b|\bservice status\b|\bmilitary service status\b/.test(L)) {
       const served = String(a.armedForces || "").trim();
       if (!namedLogged.has("milstatus|" + f.label)) {
         namedLogged.add("milstatus|" + f.label);
-        dbg(`military status: armed forces service ${served || "not set"} in Options -> ${served === "No" ? "not a veteran (blue)" : "left for you, never sent to Claude"}: ${f.label.slice(0, 80)}`);
+        dbg(`military status: armed forces service ${served || "not set"} in your profile -> ${served === "No" ? "not a veteran (blue)" : "left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (served !== "No") return NEEDS;
       if (f.type === "text") return FIX("Not a veteran");
@@ -3718,36 +3389,27 @@
       if (!splitAlts(e.veteran || "").length && String(a.armedForces || "").trim() === "No") {
         if (!namedLogged.has("vet|" + f.label)) {
           namedLogged.add("vet|" + f.label);
-          dbg(`veteran status: not set in Options; armed forces service No -> not a protected veteran (blue): ${f.label.slice(0, 80)}`);
+          dbg(`veteran status: not set in your profile; armed forces service No -> not a protected veteran (blue): ${f.label.slice(0, 80)}`);
         }
         return FIX(["text", "textarea"].includes(f.type) ? "I am not a protected veteran" : { steps: [["I am not a protected veteran"], ["I am not a veteran"], ...NEVER_SERVED, ["No"]], exclude: /none of the above/, what: "veteran status" });
       }
-      // Ordered fallbacks; a "not a veteran" answer also accepts a plain "No" ("Are you a veteran?"
-      // with Yes / No options failed on HCT).
       const v = splitAlts(e.veteran);
-      // Never served (Options: armed forces No): the never-served wordings too, before the plain "No".
       if (v.some((x) => /not a (protected )?veteran/i.test(x)) && String(a.armedForces || "").trim() === "No") for (const x of NEVER_SERVED.flat()) if (!v.includes(x) && !/^(none|civilian)$/i.test(x)) v.push(x);
       if (v.some((x) => /not a (protected )?veteran/i.test(x)) && !v.some((x) => /^no$/i.test(x))) v.push("No");
       return eeoOut("veteran", v.length > 1 ? v : e.veteran);
     }
     if (EE(/disabilit/)) return eeoOut("disability", e.disability);
-    // Pronouns ("Pronouns", "What are your pronouns?"; Rippling's dropdown: She/her/hers, He/him/his, ...): Options
-    // "Pronouns" (`eeo.pronouns`, "|"-ordered, e.g. "She/her/hers | she/her"), an exact option first, then a whole phrase;
-    // blank = yellow, never Claude. Not "Enter my pronouns" / free entry options.
+    // Pronouns ("Pronouns", "What are your pronouns?"; Rippling's dropdown: She/her/hers, He/him/his, ...):
     if (EE(/\bpronouns?\b/) && L.length <= 80) return eeoChoice("pronouns", e.pronouns);
     // Any other demographic question (age range, ...): no setting, so yours.
-    if (globalThis.AAF_LEARN_RULES && EE(globalThis.AAF_LEARN_RULES.EEO_Q)) return eeoOut("no setting for this question", "");
-    // Expected graduation: a date field about graduation/completion, or any field that explicitly asks
-    // for the EXPECTED/anticipated date. Never a "highest level of education" question, whose label
-    // can mention "most recent graduation date" (Lexidos Q4).
-    // "Are you currently enrolled in a graduate program (Master's or Ph.D.) ...?": a profile fact. No
-    // graduate degree in the education entries = "No" (blue); otherwise it's left for Claude / you.
-    // "Are you currently working towards / pursuing a Bachelor's or Master's degree?", "... enrolled in a degree
-    // program?" (Lexidos): Yes while the expected graduation date is ahead, No after, blue, never Claude. Only
-    // when the question names a bachelor's / undergraduate degree or a degree in general; graduate-only
-    // questions keep the rule below.
-    // Also "Are you currently enrolled at an educational institution?" / "... a student?" (2Password; classified
-    // education status and left yellow), and any yes / no the classifier calls education status that asks it.
+    if (globalThis.AAF_QUESTION_RULES && EE(globalThis.AAF_QUESTION_RULES.EEO_Q)) return eeoOut("no setting for this question", "");
+    // Expected graduation: a date field about graduation/completion, or any field that explicitly asks for the
+    // EXPECTED/anticipated date. Never a "highest level of education" question, whose label can mention "most recent
+    // graduation date" (Lexidos Q4). "Are you currently enrolled in a graduate program (Master's or Ph.D.) ...?": a
+    // profile fact. "Are you currently working towards / pursuing a Bachelor's or Master's degree?", "... enrolled in a
+    // degree program?" (Lexidos): Only when the question names a bachelor's / undergraduate degree or a degree in
+    // general; graduate-only questions keep the rule below. Also "Are you currently enrolled at an educational
+    // institution?" / "... a student?"
     const enrolledAny = /^(are|is) you\b/.test(L) && /\b(currently|presently|now)\b.{0,20}\b(enrolled (at|in) (an? )?(educational institution|school|university|college)|(a )?(college |university )?student)\b/.test(L) && !/\b(graduate|masters?|ph ?d|doctoral|doctorate|mba)\b/.test(L);
     const classifiedEnrolled = ctx.category === "education status" && /\b(enrolled|student|studying|attending)\b/.test(L) && !/\b(graduate|masters?|ph ?d|doctoral|doctorate|mba)\b/.test(L);
     if ((enrolledAny || classifiedEnrolled || (/^(are|is) you\b/.test(L) && /\b(currently|presently|now)\b.{0,20}\b(working (towards?|on)|pursuing|enrolled in|studying (for|towards?))\b/.test(L) &&
@@ -3769,7 +3431,7 @@
       const grad = (p.education || []).some((x) => /master|ph ?d|doctor|(?<!under)graduate|mba|\bm\.?s\.?\b|\bm\.?eng\b/i.test(`${x.degreeOptions || ""} ${x.degree || ""}`.split("\n")[0]));
       if (!namedLogged.has("gradprog|" + f.label)) {
         namedLogged.add("gradprog|" + f.label);
-        dbg(`graduate program question: ${grad ? "you have a graduate program in your education, left for you (never sent to Claude)" : "no graduate (master's / PhD / MBA) program in your education -> No (blue)"}: ${f.label.slice(0, 80)}`);
+        dbg(`graduate program question: ${grad ? "you have a graduate program in your education, left for you" : "no graduate (master's / PhD / MBA) program in your education -> No (blue)"}: ${f.label.slice(0, 80)}`);
       }
       if (!grad) return MEANT(false, "graduate program question", "the applicant is in / has a bachelor's program only, no master's, PhD or MBA");
       return NEEDS;
@@ -3782,7 +3444,6 @@
     const asksYesNo = /^(are|do|have|will|is|did|were|would|can|could) you\b/.test(L);
     // A plain "Graduation Date" label (Nimbus) asks for it too.
     const gradAsked = !asksYesNo && (/(expected|anticipated) (graduation|degree completion|completion|grad)/.test(L) || (L.length <= 40 && /^(expected |anticipated )?(graduation|grad) date\b/.test(L))) && !/highest|level of education/.test(L);
-    // "When do you graduate?" (2Password, a textarea: it was drafted): the date in words ("May 2027"), blue.
     const whenGrad = /^when (do|will) you (expect to )?(graduate|finish (your )?(degree|studies)|complete (your )?degree)\b|^when is your (expected |anticipated )?graduation\b/.test(L);
     if (whenGrad && ["text", "textarea"].includes(f.type) && !/\b(mm|yyyy|dd)\b/.test(norm(f.ctrl?.placeholder || ""))) {
       const d = parseDate(p.expectedGraduation || "");
@@ -3803,17 +3464,14 @@
       return gradText(f, p);
     }
 
-    // Consent / certification checkboxes: the label, or (a card heading like "Confirmation of
-    // Information Provided" over the real statement) the checkbox's own text or the card's text.
-    // Never marketing / job-alert opt-ins.
-    // Candidate / applicant / privacy notices ("I have read the candidate privacy notice", "I acknowledge the
-    // applicant notice", "I have reviewed the CCPA notice"): like consent, never Claude. Choice fields pick
-    // the acknowledging option ("I acknowledge", "Yes", "I have read ..."), never a declining one.
-    // Legal agreements are never acknowledged for you (Orbital AI: "I acknowledge that I have opened, read, and understood
-    // the Arbitration Agreement ... agreeing to be bound by the terms" was checked): arbitration, waivers, non-competes,
-    // releases of claims, indemnification, "agree to be bound". Read in the field's own text, and for "I (confirm I)
-    // have read the above" in the text right above it. Yellow, logged with the phrase; plain notices (privacy notice,
-    // data transfer) keep the acknowledgment rule below.
+    // Consent / certification checkboxes: the label, or (a card heading like "Confirmation of Information Provided"
+    // over the real statement) the checkbox's own text or the card's text. Never marketing / job-alert opt-ins. Choice
+    // fields pick the acknowledging option ("I acknowledge", "Yes", "I have read ..."), never a declining one. Legal
+    // agreements are never acknowledged for you (Orbital AI: "I acknowledge that I have opened, read, and understood
+    // the Arbitration Agreement ... agreeing to be bound by the terms" was checked): arbitration, waivers,
+    // non-competes, releases of claims, indemnification, "agree to be bound". Read in the field's own text, and for "I
+    // (confirm I) have read the above" in the text right above it. Yellow, logged with the phrase; plain notices
+    // (privacy notice, data transfer) keep the acknowledgment rule below.
     const ackLike = f.type === "checkbox" || /^(i |by )|\b(acknowledge|agree|consent|confirm|accept|understand)\b/.test(L);
     if (ackLike && ["checkbox", "radio", "dropdown", "checkgroup"].includes(f.type)) {
       const own = norm(`${f.label} ${f.optionText || ""} ${f.cardText || ""} ${f.desc || ""}`);
@@ -3830,15 +3488,13 @@
     }
     const NOTICE_ACK = /\b(privacy|applicant|candidate|ccpa|cpra|gdpr|data (privacy|protection)|recruit(ment|ing)|personal (data|information)|california)\b.{0,40}\b(notice|policy|statement|disclosure)s?\b/;
     const optIn = /newsletter|marketing|promotional|subscribe|job alerts?|text messages?|\bsms\b|talent (community|network)/;
-    // Acknowledgments / consents on this form (learned-answers review: data transfer, retaining your application for
-    // future roles, interview recording / AI notes): the option meaning acknowledge / consent, never learned. A heading-only
-    // label ("Point of Data Transfer") counts when the text under it is the notice.
-    const LRA = globalThis.AAF_LEARN_RULES;
+    // A heading-only label ("Point of Data Transfer") counts when the text under it is the notice.
+    const LRA = globalThis.AAF_QUESTION_RULES;
     const ackQ = NOTICE_ACK.test(L) || !!LRA?.ackQuestion(f.label) || (!!LRA?.headingOnly(f.label) && !!LRA?.ackQuestion(f.desc || ""));
     if (["radio", "dropdown", "checkgroup"].includes(f.type) && ackQ && !optIn.test(`${L} ${norm(f.desc || "")}`)) {
       if (!namedLogged.has("ack|" + f.label)) {
         namedLogged.add("ack|" + f.label);
-        dbg(`notice acknowledgment: ${f.label.slice(0, 80)} (blue, never Claude)`);
+        dbg(`notice acknowledgment: ${f.label.slice(0, 80)} (blue)`);
       }
       return FIX({ choose: ackOption, text: "I acknowledge", what: "notice acknowledgment" });
     }
@@ -3936,7 +3592,6 @@
     return String(v).split("|").map((x) => x.trim()).filter(Boolean).some((a) => samePrefill(c, a, f) || (!isText && !!AAF.bestOption([{ text: c }], a, 85)));
   }
 
-  // A company's known aliases (PwC, EY, BofA, ...) for learning.js's company names.
   const companyAliases = (name) => {
     const c = compact(name);
     return (CO_ALIASES.find((g) => g.some((x) => compact(x) === c)) || []).filter((x) => compact(x) !== c);

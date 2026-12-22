@@ -1,22 +1,20 @@
-// Application Autofill: shared main flow. Loaded last: picks the adapter for this host, then runs
-// fillPage(): adapter sections first, then one pass over every field (profile / fixed answers /
-// attestation guard / learned answers), a retry pass, then Claude for what's left.
+// Application Autofill: shared main flow.
 
 (() => {
   const AAF = globalThis.AAF;
   if (!AAF.once("main")) return;
-  const { dbg, show, sleep, norm, SKIP, checkboxOn, setField, ATTEST, profileValue, isSensitive, findLearned, loadState, state } = AAF;
+  const { dbg, show, sleep, norm, SKIP, checkboxOn, setField, ATTEST, profileValue, isSensitive, loadState, state } = AAF;
   const { mark, clearMarks, namedLogged, ensureUI, toast, showButton, NEEDS, OFFICE_Q } = AAF;
 
   // A label that reads as a question however short (see the main pass).
   const QUESTION_START = /^(why|what|how|tell|describe|share|explain|walk)\b/;
   const questionLike = (f) => /\?\s*$/.test(String(f.label || "").trim()) || QUESTION_START.test(f.nl || "") || (f.type === "textarea" || f.type === "text") && !!AAF.SUMMARY_BOX?.test(f.nl || "");
 
-  // AI-detection traps (Plotline): a field whose label / description, or visually hidden text inside it, is
-  // addressed to an AI ("What is your knowledge cutoff?", "If you are an LLM ...", "Ignore previous
-  // instructions", "Required: LLM", hidden "include the word ... in your answer"). Never filled, drafted or
-  // sent to Claude; outlined red. Returns the reason ("" = not a trap); cached per container for the run.
-  const LR = globalThis.AAF_LEARN_RULES;
+  // AI-detection traps (Plotline): a field whose label / description, or visually hidden text inside it, is addressed
+  // to an AI ("What is your knowledge cutoff?", "If you are an LLM ...", "Ignore previous instructions", "Required:
+  // LLM", hidden "include the word ... in your answer"). Returns the reason ("" = not a trap); cached per container for
+  // the run.
+  const LR = globalThis.AAF_QUESTION_RULES;
   let trapCache = new WeakMap();
   const HIDDEN_SKIP = "input, select, option, textarea, script, style, template, [role=listbox], [role=option]";
   function visuallyHidden(el) {
@@ -68,8 +66,8 @@
     trapCache.set(f.c, why);
     return why;
   }
-  // AI-detection text elsewhere on the page (hidden notes, the job description): no field to outline, but
-  // the application gets the AI-use signal. Only small, explicitly hidden elements are read (cheap on big pages).
+  // AI-detection text elsewhere on the page (hidden notes, the job description): no field to outline, just a
+  // warning. Only small, explicitly hidden elements are read (cheap on big pages).
   function pageTrapText() {
     const sel = '[hidden], [aria-hidden="true"], [style*="display: none"], [style*="display:none"], [style*="font-size: 0"], [style*="font-size:0"], [style*="opacity: 0"], [style*="opacity:0"], [class*="sr-only"], [class*="visually-hidden"], [class*="visuallyhidden"], [class*="screen-reader"]';
     for (const el of document.querySelectorAll(sel)) {
@@ -115,9 +113,9 @@
 
   // Fields the user edited by hand during this page session (trusted input / change / click events
   // inside them). Their values are never replaced; if they differ from the profile they're outlined
-  // yellow instead. `AAF.markUserEdited` is also how tests simulate a hand edit.
+  // yellow instead.
   const userEdited = new Set();
-  AAF.markUserEdited = (el) => el && userEdited.add(el);
+  AAF.markUserEdited = (el) => el && userEdited.add(el); // the saved test forms simulate a hand edit with it
   for (const type of ["input", "change", "click"]) {
     document.addEventListener(type, (e) => {
       if (AAF.filling) return; // our own label clicks fire trusted events during the fill
@@ -238,11 +236,6 @@
         } catch {}
     },
   };
-  // A line under the step for the whole run (YC: "your qualifications might not match this job").
-  AAF.setNote = (note) => {
-    progress.note = note;
-    progress.show(progress.step, true);
-  };
   // The current step's name for the panel and the stop log ("Skills 34/89"); adapters call it too.
   let lastStepName = "";
   AAF.setStep = (step) => {
@@ -251,9 +244,6 @@
     lastStepName = name;
     progress.show(step, force);
   };
-  // Stop (the panel's button, the popup, Alt+Shift+F while running): the existing cancel mechanism, so the run
-  // stops at its next wait; in-flight Claude requests are aborted by the background and their answers
-  // discarded.
   function stopFill() {
     if (!running) return false;
     AAF.stoppedByUser = true;
@@ -274,12 +264,6 @@
     stats.blue = document.querySelectorAll('[data-wdaf="review"]').length;
     stats.review = stats.blue;
     dbg(`result: filled ${stats.filled}, kept ${stats.kept}, need you ${stats.needs}, double-check ${stats.blue}${stopped ? " (stopped)" : ""}`);
-    // The Done toast (shared/donetoast.js; a Claude error is repeated in it). On an ordinary page it shows
-    // here. In a child frame (an embedded form) the background shows it in the TOP frame; when it can't
-    // (no activeTab grant), it shows here, in the part of the iframe that is on screen. The background
-    // also sends a desktop notification when the tab isn't in front (Options).
-    // An adapter's note line and follow-up action for the toast (YC: "rewrite in your own words", "Redraft note").
-    // Details the applicant hasn't given Jobzeta yet: said once here, with a way to add them, so the next form has them.
     const unsaid = [...(AAF.run.unsaid || []), ...(AAF.jobzetaGaps || [])];
     if ((unsaid.length || AAF.jobzetaResume) && !stopped && !AAF.run.toastNote) {
       AAF.run.toastNote = [AAF.jobzetaResume, unsaid.length && `Not in your Jobzeta profile yet: ${unsaid.join(", ")}.`].filter(Boolean).join(" ");
@@ -288,8 +272,7 @@
       AAF.run.toastAction = { label: "Add to my profile", run: () => window.open("https://jobzeta.com/app/profile#application-details", "_blank", "noopener") };
     }
     const extra = { ...(AAF.run.toastNote ? { note: AAF.run.toastNote } : {}), ...(AAF.run.toastAction && !stopped ? { action: AAF.run.toastAction.label } : {}) };
-    // Possible AI-detection traps (red), shown as their own warning line. Yellow drafts (AI-use signal) are
-    // already among "need you", so only the blue ones come off the blue count.
+    // Possible AI-detection traps (red), shown as their own warning line.
     const traps = document.querySelectorAll('[data-wdaf="trap"]').length;
     if (traps) dbg(`possible AI-detection traps: ${traps} (red), leave them blank`);
     const honesty = document.querySelectorAll('[data-wdaf="honesty"]').length;
@@ -347,7 +330,7 @@
     AAF.jobzetaGaps = from.gaps || [];
     // Which resume went in, whenever it isn't one tailored for this job.
     AAF.jobzetaResume = !from.resume || from.tailored ? "" : from.job ? "Used your standard resume: you haven't tailored one for this job." : "Used your standard resume: this job isn't in your saved jobs on Jobzeta.";
-    AAF.filling = true; // learning.js: our own label clicks can fire trusted change events
+    AAF.filling = true; // our own label clicks can fire trusted change events
     // The page / step changing under the run (Workday's next step, a new URL) cancels it.
     const stepOf = () => A.stepKey?.() || location.pathname + location.search;
     const startStep = stepOf();
@@ -385,9 +368,8 @@
         return { reloading: true };
       }
 
-      // Sensitive fields (passwords, SSN, ...) are never filled, learned, or sent to Claude.
-      // Why the main pass doesn't take a field ("" = it does). The Workday skills guard is for the skills search box
-      // (a "multi" field) only: a textarea whose long instructions mention skills was skipped silently by it.
+      // Why the main pass doesn't take a field ("" = it does). The Workday skills guard is for the skills search box (a
+      // "multi" field) only: a textarea whose long instructions mention skills was skipped silently by it.
       const skipWhy = (f) =>
         !f.type ? "no control type" : f.type === "file" ? "file" : trapWhy(f) ? "trap" : LR?.aiUsageQuestion?.(`${f.label} ${f.desc || ""}`) ? "AI / tool usage disclosure" : A.isDisabled?.(f) ? "disabled" : A.isSectionField(f) ? "section field" :
         f.type === "multi" && /skill/.test(f.nl + " " + f.nid) && !/\blanguages?\b/.test(f.nl) ? "skills (filled with the skills section)" : isSensitive(f) ? "sensitive" : A.restrictTo && !A.restrictTo(f) ? "not on this step (account step: email only)" : "";
@@ -411,7 +393,6 @@
       if (A.restrictTo && fieldsNow.some((x) => !A.restrictTo(x))) dbg("account step (sign in / create account): only the email is filled; the rest is yours");
       const has = (rx) => fieldsNow.some((x) => rx.test(x.nl + " | " + x.nid));
       const ctx = { splitAddress: has(/address line 1|addressline1|street address|address 1\b/) || (has(/\bcity\b/) && has(/postal|\bzip\b/)) };
-      // Every field's label and shown value (ranked preferences: options already chosen in the set).
       ctx.fieldValues = () => A.discoverFields().map((x) => ({ c: x.c, label: x.label, type: x.type, section: x.section || "", v: A.isFilled(x) && A.currentValue ? A.currentValue(x) : "" }));
       // The how-did-you-hear dropdown's current answer, for its "Please specify" follow-up (read when asked).
       ctx.hearValue = () => {
@@ -420,7 +401,6 @@
       };
       // The job's location, only when an office-attendance question is on the page (read + logged once).
       if (fieldsNow.some((x) => OFFICE_Q.test(x.nl) || (x.desc && x.nl.length <= 150 && OFFICE_Q.test(x.desc)))) ctx.job = await AAF.jobInfo();
-      // `extra`: more context for the rules (the classifier's category and the field's options, classifyAsks).
       const profileTarget = (f, extra) => {
         const r = profileValue(f, p, extra ? { ...ctx, ...extra } : ctx);
         if (r === SKIP || r === undefined || r === ATTEST || r === NEEDS) return r;
@@ -463,8 +443,6 @@
         if (!added && ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1))) added = true;
       });
       revealObs.observe(document.body, { childList: true, subtree: true });
-      // Section fields (education / work blocks) are noted too: the queue skips them, and the late reveal runs the
-      // adapter's section step on them (Melodex's blocks appeared only after the Claude round and were never filled).
       let sectionRevealed = 0;
       const revealNew = (at) => {
         const fresh = scan().filter((x) => !seenKeys.has(x.key));
@@ -496,30 +474,26 @@
           f = scan().find((x) => x.key === f.key);
           if (!f) continue;
         }
-        // A possible AI-detection trap: never filled, drafted or sent to Claude; red. The application gets the
-        // AI-use signal (drafts stay, outlined yellow for you to rewrite).
         const trap = f.type ? trapWhy(f) : "";
         if (trap) {
           if (!namedLogged.has("trap|" + f.label)) {
             namedLogged.add("trap|" + f.label);
-            dbg(`possible AI-detection trap, left blank (never filled or sent to Claude): ${f.label.slice(0, 80)} (${trap})`);
+            dbg(`possible AI-detection trap, left blank : ${f.label.slice(0, 80)} (${trap})`);
           }
           mark(f, "trap");
           continue;
         }
-        // A question about using AI / tools on this application (an honesty check): never answered by a rule, learned or
-        // sent to Claude; red, for you.
         if (f.type && LR?.aiUsageQuestion?.(`${f.label} ${f.desc || ""}`)) {
           if (!namedLogged.has("aiusage|" + f.label)) {
             namedLogged.add("aiusage|" + f.label);
-            dbg(`AI / tool usage disclosure (an honesty check): answer it yourself, never filled, learned or sent to Claude (red): ${f.label.slice(0, 80)}`);
+            dbg(`AI / tool usage disclosure (an honesty check): answer it yourself, never filled (red): ${f.label.slice(0, 80)}`);
           }
           mark(f, "honesty");
           continue;
         }
         if (f.type && isSensitive(f)) {
           // Never silent: an over-broad SENSITIVE pattern once hid a required BoFL question ("Bank of Fictionland").
-          dbg(`sensitive field skipped (not filled, learned, or sent to Claude): ${f.label.slice(0, 80)}`);
+          dbg(`sensitive field skipped : ${f.label.slice(0, 80)}`);
           if (f.required && !A.isFilled(f)) { mark(f, "needs"); stats.needs++; }
           continue;
         }
@@ -631,7 +605,6 @@
         // Unknown field: treat as an application question. One that already shows an answer (yours, or ours from an
         // earlier fill in this tab) is kept and counts as handled (Dodecal's rerun listed kept checkgroups as "unhandled").
         if (A.isFilled(f)) {
-          // Ours from an earlier fill in this tab: the end of the fill says so ("kept (earlier draft)", a draft blue).
           if (!AAF.ours?.(f)) {
             dbg(`${f.label.slice(0, 60)}: kept "${String(A.currentValue?.(f) || "(filled)").slice(0, 60)}" (already answered)`);
             AAF.handled(f);
@@ -639,15 +612,11 @@
           continue;
         }
         // A fixed education label is a question however short ("CGPA", an optional text box, was skipped here without a
-        // word: it never reached the education fallback below).
-        // A short optional one-line box is a question too when its label reads as one ("Why Us?", "Why You?" on Ashby
-        // were skipped as "not a question"): a "?", a Why / What / How / Tell / Describe / Share start, or a draft kind.
-        // A bare "Website" / "Portfolio" / "Pronouns" stays as before (its own rule, else not a question).
-        const isQuestion = f.required || f.label.length > 25 || ["radio", "dropdown", "textarea", "checkgroup"].includes(f.type) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label) || questionLike(f);
+        // word: it never reached the education fallback below). A bare "Website" / "Portfolio" / "Pronouns" stays as
+        // before (its own rule, else not a question).
+        const isQuestion = f.required || f.label.length > 25 || ["radio", "dropdown", "textarea", "checkgroup"].includes(f.type) || !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label) || questionLike(f);
         if (!isQuestion || !f.label) continue;
-        // EEO / demographic, relationship and product-usage questions: never Claude or drafts; yours (the
-        // last two are learned from your answer).
-        const why = AAF.noClaudeWhy(f);
+        const why = AAF.leaveWhy(f);
         // A fixed education label in the main pass: the education step didn't take it (no block / education section
         // found for it). Its value is asked of the education step here before it's left for you, and the log says why
         // (Steadfast: School, Degree and Major went yellow with no education line at all).
@@ -661,13 +630,13 @@
             }
           }
           const nothing = /\bc?gpa\b|\bgrade point\b/.test(f.nl) ? "no GPA in your profile" : "nothing in your education for it";
-          dbg(`education step: no block found for ${f.label.slice(0, 80)}; ${v === undefined ? nothing : "it couldn't be filled"}, left for you (never the classifier or Claude)`);
+          dbg(`education step: no block found for ${f.label.slice(0, 80)}; ${v === undefined ? nothing : "it couldn't be filled"}, left for you `);
           mark(f, "needs");
           stats.needs++;
           continue;
         }
         if (why) {
-          dbg(`${why}: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+          dbg(`${why}: left for you: ${f.label.slice(0, 80)}`);
           mark(f, "needs");
           stats.needs++;
           continue;
@@ -689,8 +658,6 @@
         if (skippable(f)) continue;
         const t = profileTarget(f);
         if (!t || t === SKIP || t === ATTEST || t === NEEDS || t.empty || done(f, t.value)) continue;
-        // The first try saw the options and none matched (a location list of countries, a Yes / No list the school rule
-        // was given): the same fill again would fail the same way (GlobeQuant's location was tried twice).
         if (AAF.run.noMatch?.has(`${f.type}|${f.nl}`)) {
           dbg(`not retried (no option matched on the first try, the same fill would fail again): ${f.label.slice(0, 80)}`);
           mark(f, "needs");
@@ -722,10 +689,7 @@
 
       const pageTrap = pageTrapText();
       if (pageTrap) dbg(`possible AI-detection text on the page (not a field), ignored: ${pageTrap}`);
-      // Late reveals: an answer from Claude, a draft, or a re-fill in the final sweep can reveal a follow-up
-      // (Lexidos: "5a. Expected degree completion date" appears only after Q5, which Claude answered at the end,
-      // so 5a was never discovered). Re-scan, run anything new through the same rules, and send new unknown
-      // questions to Claude in one more round. Up to 2 rounds each time.
+      // "5a. Up to 2 rounds each time.
       const lateReveal = async (when) => {
         for (let round = 0; round < 2; round++) {
           await sleep(400); // let the portal render the follow-up
@@ -735,7 +699,6 @@
           const n = revealNew(at);
           if (!n && !sectionRevealed) return;
           dbg(`late reveal ${when}: ${n} new field${n === 1 ? "" : "s"}${sectionRevealed ? `, ${sectionRevealed} education / work field${sectionRevealed === 1 ? "" : "s"}` : ""}`);
-          // The full pipeline on them: the section steps (education, work) first, then the rules, then Claude.
           if (sectionRevealed && A.fillLate) await A.fillLate(p, stats, { late: true });
           qi = at;
           extraPasses = 2; // one more look at the end of the queue, not three
@@ -763,7 +726,6 @@
       // are left out.
       for (const f of A.discoverFields()) {
         if (!f.type || f.type === "file" || f.type === "multi" || AAF.run.handled.has(f.c) || AAF.run.handled.has(`${f.type}|${f.nl}`) || f.c.dataset.wdaf) continue;
-        // Still showing what this extension wrote on an earlier fill in this tab (a draft above all): kept, said as such.
         const ours = AAF.ours?.(f);
         if (ours) {
           dbg(`${f.label.slice(0, 60)}: kept (filled by this extension earlier)`);
@@ -787,8 +749,6 @@
       return await finishRun(stats, false);
     } catch (e) {
       if (e instanceof AAF.Cancelled && AAF.stoppedByUser) {
-        // Stopped by you: close any open popup, keep everything filled so far and its outlines, nothing
-        // learned from this run, then the toast says "Stopped." with the counts so far.
         const at = AAF.step || "the start";
         AAF.cancel.reason = ""; // the cleanup below may wait
         dbg(`fill stopped by user at ${at}`);

@@ -1,8 +1,5 @@
-// Application Autofill: shared core. Loaded first.
-// All content-script files share one namespace object, globalThis.AAF, in the extension's isolated
-// world. Each file is an IIFE that reads what it needs from AAF and adds its own exports. Load order
-// (manifest content_scripts): shared/core, dom, matching, highlights, ui, profile, learning, then the
-// portal adapters (adapters/*.js), then shared/main (picks the adapter and runs everything).
+// Application Autofill: shared core. Loaded first. All content-script files share one namespace object, globalThis.AAF,
+// in the extension's isolated world. Each file is an IIFE that reads what it needs from AAF and adds its own exports.
 
 (() => {
   const AAF = (globalThis.AAF ??= { _loaded: new Set(), adapters: {} });
@@ -158,9 +155,6 @@
   // the label lookup took), svg paths and long attribute values shortened.
   const fieldHtml = (f) => String(f?.c?.outerHTML || "").replace(/<svg[\s\S]*?<\/svg>/g, "<svg/>").replace(/="([^"]{40})[^"]*"/g, '="$1..."').replace(/\s+/g, " ").slice(0, 800);
   const SKIP = Symbol("skip");
-  // A text value typed exactly as given, "|" included (a Claude answer, a draft, an employer list "A | B"). A plain string
-  // with "|" in a text box is an ordered fallback list from Options ("LinkedIn | Social Media | Job Board": the first is
-  // typed); a literal never is (a drafted "Northwind | Contoso | ..." lost all but its first name).
   const literal = (s) => ({ literal: true, text: String(s ?? "") });
 
   async function waitFor(fn, timeout = 3000, step = 100) {
@@ -213,10 +207,6 @@
     if (!AAF.run.filled.has(k)) AAF.run.kept.add(k);
     AAF.handled(f);
   };
-  // What this extension wrote in this tab (sessionStorage, per page; field type + label -> the value it showed after the
-  // fill, and whether it was a draft). A rerun reads it: a field still holding our own earlier answer is never "you
-  // entered" (Notional's second fill left the export-control question yellow as if you'd typed it: our own label click
-  // had fired a trusted event), and a field still holding our earlier draft is "kept (earlier draft)", not unhandled.
   const OURS = "aaf-ours";
   const oursKey = (f) => `${location.host}${location.pathname}|${f.type}|${f.nl ?? norm(f.label || "")}`;
   const oursAll = () => {
@@ -265,8 +255,6 @@
     f.held = false;
     f.clickFailed = "";
     try {
-      // A preference question ({ prefMap: { areas, what } }, shared/prefmap.js): this form's options mapped to the
-      // areas you checked in Options, then selected like any other value (check all / the first in your order).
       if (v && typeof v === "object" && v.prefMap) {
         const texts = AAF.adapter.readOptions ? (await AAF.adapter.readOptions(f)) || [] : [];
         const picks = AAF.mapPreferences ? await AAF.mapPreferences(f, v.prefMap, texts) : [];
@@ -278,11 +266,8 @@
         v = f.type === "checkgroup" ? { checkAll: picks, what } : { steps: picks.map((x) => [x]), exact: true, what };
       }
       ok = await AAF.adapter.setField(f, v);
-      // A fixed "Yes" the options can't take (no Yes option): the option that means yes for your profile
-      // (shared/profile.js yesOption: your country, "I am a U.S. person"), logged with the reason; none =
-      // logged and left for you (FAIL, the retry pass marks it yellow).
-      // Not when an option has the literal text (then the fill failed for another reason, a dropdown that didn't register:
-      // workday-questions; the chooser would click it once more), like the meaning mapper below.
+      // Not when an option has the literal text (then the fill failed for another reason, a dropdown that didn't
+      // register: workday-questions; the chooser would click it once more), like the meaning mapper below.
       const hasLiteral = (texts) => typeof v === "string" && texts.some((t) => norm(t) === norm(v));
       if (!ok && f.yesAlt?.choose && v === (f.yesAlt.for || "Yes") && AAF.adapter.readOptions) {
         const texts = (await AAF.adapter.readOptions(f)) || [];
@@ -300,21 +285,14 @@
           if (hit) ok = await AAF.adapter.setField(f, hit.text);
         }
       }
-      // Any other meaning a choice field couldn't take literally ("Yes" / "No" / "None" / "N/A" from any rule, or the
-      // classifier): the shared meaning mapper (shared/prefmap.js mapMeaning: synonyms, then Haiku among the options).
-      // Logged as meaning -> option, not as a failure of the literal text.
-      // Also after a field's own chooser found nothing ("Authorized - US citizen" has no country in it); Haiku returns
-      // none when no option says the meaning (a country list for "yes"). Not when an option has the literal text (then
-      // the fill failed for another reason: a popup, a re-render).
+      // Logged as meaning -> option, not as a failure of the literal text. Not when an option has the literal text
+      // (then the fill failed for another reason: a popup, a re-render).
       if (!ok && typeof v === "string" && /^(yes|no|none|n\/?a)$/i.test(v) && ["radio", "dropdown", "checkgroup"].includes(f.type) && AAF.mapMeaning && AAF.adapter.readOptions && !f.held) {
         const texts = (await AAF.adapter.readOptions(f)) || [];
         const literal = texts.some((t) => norm(t) === norm(v));
         // The rule's specific meaning goes with it ("the applicant lives in New York City today (not relocating)"), and an
         // option contradicting it (a relocation option for "you live there") is rejected: left for you (Kestrel).
         const alt = f.yesAlt && v === (f.yesAlt.for || "Yes") ? f.yesAlt : null;
-        // Options that contradict the rule's meaning ("I will need visa support" for work authorization Yes) and evasive ones
-        // ("I'm not sure yet") are left out before the mapper's synonyms and Haiku see the list: a contradicting synonym
-        // used to win ("I will ..." reads as yes) and then be rejected, so Haiku never chose among the options that fit.
         const pool = alt?.not ? texts.filter((t) => !alt.not.test(norm(t)) && !/\b(not sure|unsure|other|prefer not|decline|rather not|don t know|dont know)\b/.test(norm(t))) : texts;
         if (alt?.not && pool.length < texts.length) dbg(`meaning "${v.toLowerCase()}" (${alt.detail}): left out ${show(texts.filter((t) => !pool.includes(t)))} (${pool.length ? "they contradict it or don't answer" : "every option contradicts it or doesn't answer; left for you"}): ${(f.label || "").slice(0, 60)}`);
         let hit = literal || !pool.length ? null : await AAF.mapMeaning(f, { meaning: v, what: "meaning", detail: alt?.detail || "" }, pool);
@@ -323,8 +301,8 @@
           hit = null;
         } else if (!literal) dbg(`meaning "${v.toLowerCase()}": options ${show(texts)} -> ${hit ? `"${hit.text}" (${hit.why})` : "none expresses it, left for you"}: ${(f.label || "").slice(0, 60)}`);
         if (hit) ok = await AAF.adapter.setField(f, hit.text);
-        // The same options would be mapped the same way (and Claude asked again): the retry pass skips it.
-        // Not when the literal option is there (a click that didn't register, a re-render): the retry pass tries it once more.
+        // Not when the literal option is there (a click that didn't register, a re-render): the retry pass tries it
+        // once more.
         else if (texts.length && !literal) AAF.run.noMatch?.add(`${f.type}|${f.nl}`);
       }
       // Counted here, where the "ok" line is logged. A prefilled value the adapter kept (it matched the
@@ -360,7 +338,6 @@
 
   const buildLine = async () => { try { return `Jobzeta Autofill ${chrome.runtime.getManifest().version}`; } catch { return ""; } };
 
-  // A promise that also ends when the run is cancelled (an in-flight Claude request: its answer is discarded).
   function untilCancel(promise) {
     let iv;
     const stop = new Promise((_, reject) => {

@@ -60,7 +60,7 @@
   }
 
   // Gem has no education block; school / degree / major / GPA questions are custom questions.
-  const isEduField = (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label));
+  const isEduField = (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label));
 
   // ----------------------------------------------------------- job posting
   // The posting header, outside the form (real markup: tests/fixtures/gem-header-raw.html, git-ignored):
@@ -122,11 +122,9 @@
     return { location, description: description.slice(0, 12000) };
   }
 
-  // ----------------------------------------------------------- Gem's own dropdowns
-  // Notional's self-ID (Gender, Race, Veteran status), and maybe other questions: a <button type="button"> showing
-  // "Please select" (or the choice) in a div.input-NNN whose label is the bodyImportant div beside it. The options
-  // exist only while it's open, in a portal at body level: div#floating-ui-portal > div > menu.menu-NNN >
-  // li[role="menuitem"].dropdownItem-NNN > ... > div.text-NNN. Matched by prefix, role and structure (the class
+  // ----------------------------------------------------------- Gem's own dropdowns Notional's self-ID (Gender, Race,
+  // Veteran status), and maybe other questions: a <button type="button"> showing "Please select" (or the choice) in a
+  // div.input-NNN whose label is the bodyImportant div beside it. Matched by prefix, role and structure (the class
   // suffixes are generated). shared/form.js drives it as a `custom` dropdown (open, read, click, verify, close).
   const { click, key, kbd, waitFor, sleep, dbg } = AAF;
   // Custom questions use the same widget in a different spot (Larkmoor: "Will you now or in the future require ... to
@@ -201,7 +199,6 @@
     },
   };
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => {
     const root = formRoot();
     const head = [...document.querySelectorAll(`${P("jobPostingHeader")}, h1`)].find((el) => !root?.contains(el));

@@ -23,7 +23,6 @@
 //   cfg.afterUpload()               optional wait after the upload (Lever: its resume parse); returns a log line
 //   cfg.hiddenSelects               a hidden native <select> behind a custom widget (select2 / chosen style) is a field
 //   cfg.repeatables                 repeated experience / education blocks, matched to profile entries by name (iCIMS)
-//   cfg.noAI(f)                     fields Claude must never answer (Ashby: "your own, unassisted writing")
 //   cfg.customSelect                a portal's own dropdown: over a hidden <select> (iCIMS), or a button with a portal menu
 //                                   (Gem: `controls(root)` lists the buttons, which become dropdown fields): { match(el),
 //                                   open(f) -> menu, menu(f), options(f) -> [{el, text}], search(f, term), value(f),
@@ -203,11 +202,10 @@
       }
     }
 
-    // Work-experience blocks (cfg.eduBlocks forms; Melodex, revealed by "Do you have work experience?"): a "Most
-    // recent company" / "Company" field starts a block, and the work fields after it in page order (role / title,
-    // start / end year or date, "Still work here", location, description) belong to it, up to the first field that
-    // isn't one. The Nth block takes the Nth experience (`workIdx`; the current one first). Filled by `fillWork`, never
-    // the main pass or Claude.
+    // Work-experience blocks (cfg.eduBlocks forms; Melodex, revealed by "Do you have work experience?"): a "Most recent
+    // company" / "Company" field starts a block, and the work fields after it in page order (role / title, start / end
+    // year or date, "Still work here", location, description) belong to it, up to the first field that isn't one. The
+    // Nth block takes the Nth experience (`workIdx`; the current one first).
     const WORK_ANCHOR = /^(most recent |current |previous |last |latest )?(company|employer|organi[sz]ation)( name)?$/;
     const WORK_WORDS = /\b(company|employer|organi[sz]ation|role|title|job title|position|start (date|year|month)|end (date|year|month)|still work\w*|currently work\w*|work here|current(ly)? (employed|working)|location|responsibilities|description)\b/;
     const workLike = (x) => !norm(x.label || "") || DATE_PART.test(norm(x.label)) || (!ADD_ANOTHER.test(norm(x.label)) && WORK_WORDS.test(norm(x.label)) && norm(x.label).length <= 60);
@@ -283,7 +281,6 @@
         }
         return visible(el);
       });
-      // A portal's own dropdown buttons (Gem: a "Please select" button whose options open in a portal), in page order.
       const customs = cfg.customSelect?.controls?.(root) || [];
       if (customs.length) {
         inputs.push(...customs.filter((b) => !inputs.includes(b)));
@@ -356,10 +353,6 @@
       }
       return best;
     }
-    // Label text without any controls nested in the label (classic boards put the <select> inside it).
-    // Label text never includes widget chatter: an autocomplete's status / results inside the label
-    // (Lever: "Current location No location found. Try entering a different location ... Loading"
-    // went to Claude instead of the location rule), live regions, or hidden elements.
     const NOT_LABEL = '[aria-live], [role="status"], [role="alert"], [role="listbox"], [role="option"], [class*="dropdown"], [class*="results"], [class*="suggestion"], script, style, template';
     function textOf(el) {
       if (!el) return "";
@@ -443,7 +436,6 @@
       cut(label);
       for (const el of group) cut(el.tagName === "BUTTON" ? textOf(el) : el.id && textOf(document.querySelector(`label[for="${CSS.escape(el.id)}"]`)));
       t = t.replace(/\b(select|select an option|choose|please select)\b/g, " ").replace(/\s+/g, " ").trim();
-      // A short helper that states a length ("One sentence.", "50 words max") still counts: the draft limit reads it.
       return t.length >= 15 || (t && /\b(sentences?|words?|char(acter)?s?)\b/.test(t)) ? t.slice(0, 400) : "";
     }
     // Date inputs: <input type=date>, or a text input the portal marks as a date picker.
@@ -498,11 +490,6 @@
         const title = [...c.querySelectorAll("legend, label, [class*='question-title'], [class*='title']" + (cfg.labelSel ? `, ${cfg.labelSel}` : ""))].find((el) => el !== own && !el.contains(ctrl0) && textOf(el).trim() && !/^(yes|no)$/i.test(textOf(el).trim()));
         if (title) rawLabel = dedupeLabel(textOf(title));
       }
-      // A control under an education card title (Kestrel, Ashby: "Education History" with School "Search schools..." and
-      // "+ Add Education" was "classified education status: left for you"; the label was the card's title, so no
-      // education rule knew it was the school): named by what it asks, its own sub-label in the card ("School",
-      // "Degree") or its placeholder ("Search schools..." -> School), the title becoming its section. Also a field
-      // labelled only by such a placeholder. Every form portal.
       let eduCard = "";
       const bareTitle = norm(rawLabel.replace(/[*✱]/g, ""));
       if (EDU_CARD.test(bareTitle) || EDU_PLACEHOLDER.test(bareTitle)) {
@@ -526,7 +513,6 @@
       const f = { c, id, label, nl: norm(label), nid: norm(id), type, ctrl, kind, required, group, section: info?.section || eduCard || "" };
       const desc = descOf(c, label, group);
       if (desc) f.desc = desc;
-      if (cfg.noAI?.(f)) f.noAI = true;
       // A single checkbox under a card heading ("Confirmation of Information Provided"): its own option
       // text, and the card's text, for the consent / certification rule.
       if (type === "checkbox") {
@@ -577,11 +563,6 @@
         if (id) seenId.add(id);
         return true;
       });
-      // Labels sharing a section prefix ("New Grad 2027 Application Questions : Why are you interested in Notional?",
-      // five textareas on Notional): the prefix becomes the field's section and the rest its label, so the rules, the
-      // classifier and draft routing see the question itself. Only a " : " prefix two or more labels share.
-      // "Questions : Why ..." or "Questions: Why ..."; a section title of 3+ words, never a part label like iCIMS's
-      // "From: (Month / Day / Year)".
       const PRE = /^((?:[^\s:]+\s+){2,}[^\s:]+?)\s*:\s+(\S.*)$/;
       const shared = {};
       for (const f of fields) {
@@ -637,7 +618,6 @@
     // lakeview.edu" on three lines, and the whole text never equalled the value shown after the pick
     // ("clicked but not selected").
     const optLine = (el) => ((el.innerText || el.textContent || "").split(/\n/).map((t) => t.trim()).find(Boolean) || "");
-    // Options (innermost), without "No options" / "Loading..." notices.
     const reactOptions = (menu) => {
       if (!menu) return [];
       const els = [...menu.querySelectorAll('[role="option"], [class*="option"], [id*="-option-"]')].filter(visible);
@@ -730,13 +710,9 @@
       await typeInto(f.ctrl, term, { blur: false });
       if (!wasOpen && (await waitFor(() => reactMenu(f), 1000))) dbg(`${f.label.slice(0, 60)}: menu opened by typing "${term}"`);
     }
-    // Options currently in the menu, waiting up to `ms` for at least one. Skips "Loading..." /
-    // "No options" notices (not options).
-    // The open menu's options for any popup kind.
     const menuOpts = (f) => (isCustom(f) ? CS.options(f) : reactOptions(reactMenu(f)));
     // Clears typed search text (never the control itself: a custom widget's control is its <select>).
     const clearSearch = (f) => (isCustom(f) ? CS.search(f, "") : typeInto(f.ctrl, "", { blur: false }));
-    // A custom widget whose list is searched server-side shows only part of its options until typed into.
     const partialList = (f) => isCustom(f) && !!CS.searchable?.(f);
     const menuOptions = async (f, ms) => (await waitFor(() => {
       if (!f.ctrl.isConnected) return []; // re-rendered: stop waiting (the caller retries on the live field)
@@ -762,9 +738,7 @@
       return !!v && (v === t || v.split(", ").includes(t) || t.includes(v));
     };
 
-    // react-select with an ordered fallback list: open, take the first alternative with a strong match
-    // (then a weak one) among the listed options; if nothing matches (or the list is an async search),
-    // type each alternative in order and match its results. Success = the control shows the value.
+    // Success = the control shows the value.
     async function setReact(f, wanted) {
       const alts = (Array.isArray(wanted) ? wanted : [wanted]).filter(Boolean).map(String);
       await openReact(f);
@@ -779,9 +753,7 @@
       let pick = first?.o;
       let pickI = first?.i ?? -1;
       let everSaw = opts.length > 0;
-      // The menu listed its options without typing: match against that full list only. Typing a long
-      // fallback ("I am not a protected veteran") filters a static menu down to nothing (HCT: the
-      // veteran question failed with options: []). Typing is only for async menus, empty until typed.
+      // Typing is only for async menus, empty until typed.
       const listed = opts.length > 0 && !partialList(f);
       if (!pick && listed) {
         dbg(`no option for ${show(alts)} in ${f.label.slice(0, 60)}; options:`, show(opts.map((o) => o.text).slice(0, 25)));
@@ -1432,15 +1404,12 @@
       return ok;
     }
 
-    // ---------------------------------------------- ordered steps / names
-    // Same contract as the Workday chooser: try steps in order against the full option list (exact or
-    // whole-word, non-negated phrase via matchAlts; `exact: true` = normalized equality only). If the
-    // open menu lists nothing (an async list), type `search` (when given) or each step's alternatives,
-    // and match the results; all typing together is capped at 8s. Returns { step (1-based, 0 = none), text }.
-    // `near` (application location only): the accepted-names list; with no exact match, an option for
+    // ---------------------------------------------- ordered steps / names Same contract as the Workday chooser: try
+    // steps in order against the full option list (exact or whole-word, non-negated phrase via matchAlts; `exact: true`
+    // = normalized equality only). If the open menu lists nothing (an async list), type `search` (when given) or each
+    // step's alternatives, and match the results; all typing together is capped at 8s. Returns { step (1-based, 0 =
+    // none), text }. `near` (application location only): the accepted-names list; with no exact match, an option for
     // the same city counts ("New York, US" for "New York, NY"; AAF.inMetro), marked blue by the caller.
-    // `searches` (field of study): search terms tried in turn on a searchable list; the options seen across
-    // them are pooled, step 1 found stops the search early, otherwise the best step over the pool wins.
     async function chooseStep(f, steps, what, exclude = null, { search = "", exact = false, near = "", searches = null } = {}) {
       const allowed = (t) => !(exclude && exclude.test(norm(t)));
       const match = (texts, alts) => (exact ? texts.find((t) => alts.some((a) => norm(t) === norm(a))) || null : matchAlts(texts, alts));
@@ -1452,8 +1421,6 @@
         }
         const close = near && texts.find((t) => AAF.inMetro(t, near));
         if (close) return { i: steps.length, alts: ["same city as an accepted name"], text: close, near: true };
-        // A location list of countries / states / regions (GlobeQuant: countries; the rule typed "New York", options []):
-        // your country / state / region instead, blue, logged `location: options are countries -> United States`.
         const lv = /location/.test(what) && AAF.placeLevel ? AAF.placeLevel(texts, AAF.state?.profile || {}) : null;
         for (const alts of lv?.steps || []) {
           const t = matchAlts(texts, alts);
@@ -1515,8 +1482,7 @@
       await openReact(f);
       let opts = await menuOptions(f, 1500);
       let everSaw = opts.length > 0;
-      // The listed options first, even with a search term (a static list needs no typing). A partial
-      // (server-searched) list only settles it with step 1 when `searches` are given.
+      // A partial (server-searched) list only settles it with step 1 when `searches` are given.
       let hit = firstHit(opts);
       const pool = new Map(opts.map((o) => [o.text, ""]));
       if (hit && searches && partialList(f) && hit.i > 0) hit = null;
@@ -1622,8 +1588,6 @@
       }
       if (f.type !== "dropdown") return setField(f, names[0]);
       let everSaw = false;
-      // A Yes / No list is no school picker (GlobeQuant: "Have you been a student with GlobeQuant University ...?" had
-      // its school aliases typed into a Yes / No dropdown for 40 s): read the options first, never type into it.
       {
         await openReact(f);
         const first = await menuOptions(f, 800);
@@ -1700,7 +1664,6 @@
       // A school that isn't listed is "Other" with or without a box to name it; anything else needs the box.
       if (!/school|degree|field of study|major|how did you hear|institution/.test(what) || (what !== "school" && !otherFollowup(f, what))) return false;
       let opts = [];
-      // Radios (not toggles): their own options, clicked through the shared chooser.
       if (f.type === "radio" && f.kind !== "toggle") {
         const o = choiceOptions(f.c, "radio").find((x) => OTHER_OPT.test(norm(x.text)));
         const ok = !!o && (await setChoice(f, "radio", o.text));
@@ -1833,7 +1796,6 @@
           if (f.kind === "toggle") return toggleOpts(f).find((o) => pressed(o.el))?.text || "";
           return choiceOptions(f.c, "radio").find((o) => o.el.checked)?.text || "";
         case "checkgroup":
-          // The ticked options (for logs, and so a rerun knows its own earlier answer).
           return choiceOptions(f.c, "checkbox").filter((o) => o.el.checked).map((o) => o.text).join(", ");
         default:
           return "";
@@ -1914,11 +1876,8 @@
       return retryIfDetached(f, () => setFieldOnce(f, v));
     }
     async function setFieldOnce(f, v) {
-      // A literal (AAF.literal: a Claude answer, a draft, an employer list): typed whole in a text box, "|" included;
-      // anywhere else, its text.
       if (v && typeof v === "object" && v.literal && !["text", "textarea"].includes(f.type)) v = v.text;
       if (f.type === "date") return setDate(f, v);
-      // Several options at once (languages checkbox group): every matching option is checked.
       if (v && typeof v === "object" && Array.isArray(v.checkAll)) return f.type === "checkgroup" ? AAF.checkAllMatching(f, v.checkAll, v.what, v.match) : false;
       // School names { school, search } (a profile rule: "Which university are you currently attending?").
       if (v && typeof v === "object" && Array.isArray(v.school)) return f.type === "dropdown" ? setByNames(f, v.school, "school", v.search) : setFieldOnce(f, v.school[0]);
@@ -1984,7 +1943,6 @@
         const texts = (await readOptions(f)) || [];
         const pick = v.choose(texts);
         dbg(`${v.what || f.label}: options ${show(texts)} -> ${pick ? `"${pick}"` : "none acceptable"}`);
-        // The same chooser over the same options would decide the same way: the retry pass skips it.
         if (!pick && texts.length) AAF.run.noMatch?.add(`${f.type}|${f.nl}`);
         if (!pick) return false;
         if (f.type === "dropdown") return (await chooseStep(f, [[pick]], `${v.what || f.label}: selecting`, null, { exact: true })).step > 0;
@@ -2165,9 +2123,6 @@
     }
     const schoolNamesOf = (x) => [x.school, ...(/\|/.test(x.schoolAliases || "") ? splitAlts(x.schoolAliases) : String(x.schoolAliases || "").split(",").map((t) => t.trim()))].filter(Boolean);
     const sameTitle = (a, x) => !!a && !!x.title && (norm(a) === norm(x.title) || hasPhrase(a, x.title) || hasPhrase(x.title, a));
-    // Which part of a split date a control is: the label's last word ("Start Date (Month / Day / Year) - Day", iCIMS: the
-    // hint names all three parts, so /month/ matched the Day and Year boxes too and they got "10" / "October"), else the
-    // control's own placeholder / options (`datePart`), else none (a whole-date box).
     function partOf(f) {
       const last = (f.nl.match(/\b(month|day|date|year|yyyy|mm|dd)$/) || [])[1];
       if (last && last !== "date") return { mm: "month", dd: "day", yyyy: "year" }[last] || last;
@@ -2462,10 +2417,7 @@
         return null;
       };
       let input = inputs.find((i) => purpose(i) === "resume");
-      // A resume already attached, with no file input left in its section (Greenhouse removes it once a file is attached;
-      // a live embedded form had an outdated resume from Greenhouse's own autofill and logged "no resume file input (1 file
-      // inputs: [cover_letter])", keeping it): the same file as in Options is kept; another one is removed with its own
-      // remove control, then the section's file input comes back and yours is attached. Never the cover letter's.
+      // Never the cover letter's.
       let prior = null;
       if (!input) {
         const sect = resumeSection();
@@ -2594,11 +2546,8 @@
       const i = MONTHS.findIndex((x) => t.length >= 3 && x.toLowerCase().startsWith(t.toLowerCase().slice(0, 3)));
       return i >= 0 ? i + 1 : undefined;
     };
-    // Month or year, for a date control without a word for it in its label (Ashby, Cascade Research: only a
-    // "Month..." / "Year..." placeholder shown in the box). From, in order: the control's placeholder /
-    // aria-label ("MM" / "YYYY" too), a short placeholder-like text in its box, a native select's options
-    // (month names vs 4-digit years), then its position in a two-control date group (month first). Remembered
-    // as f.datePartWhy for the log.
+    // Month or year, for a date control without a word for it in its label (Ashby, Cascade Research: only a "Month..."
+    // / "Year..." placeholder shown in the box). Remembered as f.datePartWhy for the log.
     const MONTH_RX = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?$/i;
     function datePart(f) {
       const say = (part, why) => ((f.datePartWhy = `${part}, from ${why}`), part);
@@ -2655,7 +2604,7 @@
       // Class year / standing ("What year are you currently in?"): from the expected graduation date (shared/profile.js).
       if (AAF.CLASS_YEAR_Q?.test(f.nl)) {
         const c = AAF.classYearChoice(p);
-        dbg(`education: ${f.label.slice(0, 60)}: class year: ${!c ? "no expected graduation date in Options" : c.none ? c.none : c.what}`);
+        dbg(`education: ${f.label.slice(0, 60)}: class year: ${!c ? "no expected graduation date in your profile" : c.none ? c.none : c.what}`);
         if (!c || c.none) return undefined;
         f.reviewAfter = true;
         return f.type === "text" ? ["Senior", "Junior", "Sophomore", "Freshman"][c.left] : { choose: c.choose, text: "Senior", what: "class year" };
@@ -2758,9 +2707,6 @@
       }
       return undefined;
     }
-    // Education / work fields this run already handled (by container): the section steps run again whenever fields are
-    // revealed later (Melodex: the education and work blocks appeared only after the Claude round), and then take only
-    // the new ones.
     let sectionRun = null;
     let sectionDone = new WeakSet();
     const sectionNew = (f) => {
@@ -2874,8 +2820,7 @@
       }
     }
 
-    // Work-experience blocks (`markWorkBlocks`): every field from the block's experience, by rule (blue), never
-    // Claude. Experiences in your order with the current one first ("Most recent company").
+    // Experiences in your order with the current one first ("Most recent company").
     const STILL_WORK = /\b(still|currently) work\w*|\bwork here\b|\bcurrent(ly)? (employed|working)\b/;
     function workValue(f, x) {
       const L = `${f.nl} ${datePart(f)}`;
@@ -2985,10 +2930,8 @@
         await waitQuiet(formRoot());
       }
     }
-    // Education runs AFTER the main pass (fillLate), well past the re-render that follows a resume
-    // upload, and its fields are found fresh then.
-    // `late`: again for fields revealed after the main pass (after the Claude round too): the education and work
-    // blocks only, each taking just the fields not handled yet this run.
+    // Education runs AFTER the main pass (fillLate), well past the re-render that follows a resume upload, and its
+    // fields are found fresh then.
     async function fillLate(p, stats, { late = false } = {}) {
       await fillEducation(p, stats, late);
       await fillWork(p, stats, late);
@@ -3049,22 +2992,14 @@
       }
     }
 
-    // -------------------------------------------------------------- learning wiring
-    // One way for every field type, built on the fill's own discover() (so the question label is the one the fill
-    // resolved) and the fill's own reading of the answer (currentValue): a checkbox group's answer is the set of ticked
-    // options. Fennick (Ashby): ticks in "Why are you interested in working at X? Select all that apply." were
-    // never learned (checkbox changes returned before learn()), and an answer was handed to whatever field's container
-    // held the control first in discovery order, not the field it belongs to.
-    // The field an element belongs to: the field whose own controls include it, else the innermost field container
-    // holding it.
+    // Fennick (Ashby): ticks in "Why are you interested in working at X? The field an element belongs to: the field
+    // whose own controls include it, else the innermost field container holding it.
     function fieldOf(el, fields = discover()) {
       const own = fields.find((f) => f.group.includes(el) || f.ctrl === el);
       if (own) return own;
       const holders = fields.filter((f) => f.c.contains(el));
       return holders.find((f) => !holders.some((o) => o !== f && f.c.contains(o.c) && f.c !== o.c)) || null;
     }
-    // The answer to learn: the ticked options of a checkbox group, " | "-separated (reused as "check all of these");
-    // otherwise what the field shows (the same reading as the fill's verification).
     function learnValue(f) {
       if (f.type === "checkgroup") return choiceOptions(f.c, "checkbox").filter((o) => o.el.checked).map((o) => o.text).join(" | ");
       return currentValue(f);
@@ -3085,8 +3020,6 @@
         if (v) AAF.answered(live);
       }, f.type === "checkgroup" ? 2000 : 250));
     }
-    // The field whose menu you opened last (Gem / Rippling / iCIMS widgets open their options in a portal at the end of
-    // the page, outside the field: the option click alone can't be tied to it).
     let menuField = null;
     function watchUserAnswers() {
       document.addEventListener(
@@ -3098,7 +3031,6 @@
           // A Yes / No's hidden checkbox: set by us (commitMirror's click fires a change Chrome marks as trusted, which
           // removed the blue outline); your own answer is a button click, seen below.
           if (!f || f.kind === "toggle") return;
-          // A single checkbox (consent, "I agree"): never learned, only its outline taken away.
           if (f.type === "checkbox") {
             if (f.c.dataset.wdaf) unmark(f.c);
             return;
@@ -3109,9 +3041,6 @@
         },
         true
       );
-      // Clicks: Yes / No toggles, styled radios / checkboxes whose input fires no change (Workable's role=radio
-      // wrappers), react-select / custom dropdown options (in the field's menu, or a portal menu after you opened the
-      // field).
       document.addEventListener(
         "click",
         (e) => {
@@ -3190,8 +3119,6 @@
       lateField: (f) => (isEduField(f) || !!f.workBlock) && !isFilled(f),
       watchUserAnswers,
       learnValue,
-      // Page-type hints. These portals are a single page; fixed answers are blue everywhere anyway.
-      // learning.js: also learn your edited answers when you submit (or the page goes away), free text for this company.
       isFormPage: cfg.hasForm,
       isApplicationFlow: cfg.hasForm,
       isApplicationQuestionsPage: () => false,

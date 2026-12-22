@@ -265,13 +265,10 @@
         ? `resume: chose ${r.name}, but ${c.input ? "the page doesn't show its name" : "the file input doesn't hold it"} (iCIMS still has "${r.old}" on record); check the resume section`
         : `resume: uploaded ${r.name}, but neither the file input nor the page shows it, and iCIMS still has "${r.old}" on file; left for you`;
 
-  // A resume already on record (iCIMS keeps the last one and renames uploads: "Resume202611081233.pdf", a timestamp,
-  // so its name can never tell whether it's yours). On the first fill of a job (keyed by the job id in the URL) it's
-  // replaced with your resume from Options: "Replace Resume" (`button#<field>_Button`) when the upload buttons aren't
-  // showing, your file on `<field>_File`, then the frame reloads and the reloaded fill checks that the hidden
-  // `<field>_FileName` changed. The replacement is remembered per job in chrome.storage.session (`icimsResumeReplaced`:
-  // { "<host>/<job id>": { sig, name, onFile, at } }), so later fills of that job keep it; a different resume in Options
-  // (name, size, content hash) replaces it once more. Nothing leaves the browser.
+  // A resume already on record (iCIMS keeps the last one and renames uploads: "Resume202611081233.pdf", a timestamp, so
+  // its name can never tell whether it's yours). "Replace Resume" (`button#<field>_Button`) when the upload buttons
+  // aren't showing, your file on `<field>_File`, then the frame reloads and the reloaded fill checks that the hidden
+  // `<field>_FileName` changed. Nothing leaves the browser.
   const REC = "icimsResumeReplaced";
   const PEND = "aaf-icims-resume-pending"; // sessionStorage: the replacement waiting for the reload
   let replacing = null;
@@ -344,8 +341,6 @@
       dbg(c.input || c.shown ? chosenLine(pend, c) : `resume: uploaded ${pend.name} over "${pend.old}", but after the reload neither the file input nor the page shows it, and iCIMS still has "${onFile}" on file; left for you`);
       return c.input && c.shown ? { done: true } : { skip: true };
     }
-    // Your file chosen on an earlier fill and not yet submitted (the tenant uploads it on Next): kept, unless your
-    // resume in Options changed since.
     const now = chosen(base, mine);
     if (now.input && now.shown) {
       const rec = key ? (await getRecs())[key] : null;
@@ -364,7 +359,7 @@
       dbg(`resume: kept "${onFile}" (replaced by Application Autofill earlier for this job)`);
       return { keep: true };
     }
-    const why = rec ? "your resume in Options changed since it was replaced for this job" : "first fill of this job";
+    const why = rec ? "your resume in your profile changed since it was replaced for this job" : "first fill of this job";
     if (shownHidden(byId(base + "_UploadButtons"))) {
       const btn = byId(base + "_Button");
       if (!btn) {
@@ -420,7 +415,6 @@
     return { location, description: description.slice(0, 12000) };
   }
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => ({ role: document.querySelector("h1.iCIMS_Header, .iCIMS_Header h1, .iCIMS_JobHeader h1")?.innerText });
 
   const A = AAF.makeFormAdapter({
@@ -430,9 +424,7 @@
     formRoot,
     // The button shows on a page with its own form, or on the top-level iCIMS page hosting the form iframe.
     hasForm: () => hasOwnForm() || passiveFrame(),
-    // Education in a collection is a repeatable block; a fixed education label outside one (Steadfast: plain School /
-    // Degree / Major rows) goes to the education step, never the classifier.
-    isEduField: (f) => f.type !== "file" && !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label) && !f.c.closest("fieldset.iCIMS_CollectionGroup"),
+    isEduField: (f) => f.type !== "file" && !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label) && !f.c.closest("fieldset.iCIMS_CollectionGroup"),
     fileBoxSel: ".iCIMS_TableRow, [class*='upload' i], [class*='file' i], [class*='resume' i], fieldset, tr",
     skipFile: (i) => !/resume|(^|[_\W])cv([_\W]|$)/i.test(`${i.id} ${i.name}`), // never the DD214 / other document uploads
     uploadedCheck,
@@ -451,7 +443,6 @@
     jobInfo,
     jobMeta,
   });
-  // Learning only on real application steps (not the account step).
   A.isApplicationFlow = () => hasOwnForm() && !accountStep();
   Object.assign(A, { restrictTo, passiveFrame, delegateFill });
   AAF.adapters.icims = A;

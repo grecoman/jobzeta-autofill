@@ -1,4 +1,4 @@
-// node tests/golden.js [--write] [--tree=<checkout>] [--part=1/3] [--out=file] : what every saved form ends up with (each field's value and outline),
+// node tests/golden.js [--write] [--only=lever] [--tree=<checkout>] [--part=1/3] [--out=file] : what every saved form ends up with (each field's value and outline),
 // with nothing but the profile rules. --write records it in tests/golden.json; otherwise it's compared with that file.
 const fs = require("fs"), os = require("os"), path = require("path"), { pathToFileURL } = require("url"); const { chromium } = require(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const opt = (k, d) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || "").slice(k.length + 3) || d; const here = path.join(__dirname, ".."), tree = path.resolve(opt("tree", here)), [part, parts] = opt("part", "1/1").split("/").map(Number), only = opt("only", "");

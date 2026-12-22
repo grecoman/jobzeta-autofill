@@ -3,15 +3,15 @@
 // scrolling, multiselect search prompts, date sections, radios, file drop zone), repeatable sections
 // (work experience, education, websites, languages, skills), resume upload, and Workday timing quirks.
 //
-// Adapter interface (used by shared/main.js and shared/learning.js):
+// Adapter interface (used by shared/main.js):
 //   detect()                      -> true on this portal's hosts
 //   discoverFields()              -> described fields { c, id, label, nl, nid, type, ctrl, required }
 //   isFilled(f), isSectionField(f)
 //   setField(f, value)            -> fills one field (shared AAF.setField wraps it with logging)
-//   readOptions(f)                -> option texts for Claude (dropdown / radio / checkbox group), or null
+//   readOptions(f)                -> option texts (dropdown / radio / checkbox group), or null
 //   fillSections(profile, stats)  -> resume, repeatable sections, languages, skills, preferred name
 //   isFormPage(), isApplicationFlow(), isApplicationQuestionsPage()   (page-type hints)
-//   watchUserAnswers()            -> wires user answers on the page to AAF.learn
+//   watchUserAnswers()            -> wires user answers on the page to AAF.answered
 
 (() => {
   const AAF = globalThis.AAF;
@@ -159,8 +159,7 @@
   // data-automation-id="activeListContainer" with promptOption / promptLeafNode items. Match both.
   const LISTBOX = '[role="listbox"], [data-automation-id="activeListContainer"]';
   const OPTION = '[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"]';
-  // A multiselect's selected chips are also a listbox of options inside the field. They never close,
-  // so they must not count as an open popup.
+  // They never close, so they must not count as an open popup.
   const isChipList = (l) => !!(l.closest('[data-automation-id="multiselectInputContainer"]') || l.querySelector('[data-automation-id="selectedItem"]'));
   const shown = (el) => visible(el) || [...el.children].some(visible); // display:contents rows have no rects
   const visibleListbox = () => {
@@ -169,8 +168,7 @@
     );
     return ls[ls.length - 1] || null;
   };
-  // Options are role=option / prompt items (innermost only, so a promptOption nested in a role=option
-  // isn't listed twice). Search results can instead be checkbox rows: then each row carries its checkbox.
+  // Search results can instead be checkbox rows: then each row carries its checkbox.
   const optsOf = (list) => {
     const els = [...list.querySelectorAll(OPTION)].filter(shown);
     const inner = els.filter((el) => !els.some((o) => o !== el && el.contains(o)));
@@ -202,13 +200,10 @@
   }
   const visibleListboxes = () => [...document.querySelectorAll(LISTBOX)].filter((l) => visible(l) && !isChipList(l));
 
-  // Workday listboxes are virtualized: only options scrolled into view exist in the DOM.
   function scrollerOf(list) {
     const scrolls = (e) => e && e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY);
     return [list, ...list.querySelectorAll("*"), list.parentElement, list.parentElement?.parentElement].find(scrolls) || list;
   }
-  // Scrolls from the top in steps, calling visit(options) at each position until it returns
-  // something truthy (returned) or the bottom is reached (null).
   async function scrollListbox(list, visit, maxSteps = 300) {
     const sc = scrollerOf(list);
     if (sc.scrollTop) {
@@ -312,11 +307,9 @@
   }
   const closeDropdown = ensureClosed;
 
-  // Opens a dropdown and waits until its listbox shows at least one real option (not just
-  // "Select One"). Right after a search box, a stale popup can still be closing, or the listbox can
-  // be read before it renders (PcC English language read 0 options). On failure: close all popups,
-  // wait 400ms, reopen, up to 2 retries. Logs each failed attempt with the listbox id / aria-controls.
-  // Returns the listbox, or null (the caller closes it).
+  // Opens a dropdown and waits until its listbox shows at least one real option (not just "Select One"). On failure:
+  // close all popups, wait 400ms, reopen, up to 2 retries. Logs each failed attempt with the listbox id /
+  // aria-controls. Returns the listbox, or null (the caller closes it).
   const realOption = (o) => o.text && !/^select one$/i.test(o.text);
   async function openWithOptions(f, what) {
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -535,13 +528,11 @@
     return pick ? clickResult(pick, isOn(pick)) : false;
   }
 
-  // Category prompts (NVEXA How Did You Hear): the popup lists browse categories (Associations,
-  // Event/Conference, Job Board, Social Media, University, Website), each opening a sub-list, and
-  // the search box doesn't search. SAFETY: no back navigation and no document-wide lookups. For each
-  // likely category: close the popup completely, reopen the field fresh, open the category, read its
-  // options, then pick or close. Any failure closes the popup and returns false (field stays yellow).
-  // Returns true / false, or null when the popup isn't a category list (caller keeps searching).
-  // Which categories hold a source: tried first, in the fallbacks' order (LinkedIn: Job Board, then Social Media).
+  // Category prompts (NVEXA How Did You Hear): the popup lists browse categories (Associations, Event/Conference, Job
+  // Board, Social Media, University, Website), each opening a sub-list, and the search box doesn't search. SAFETY: no
+  // back navigation and no document-wide lookups. Any failure closes the popup and returns false (field stays yellow).
+  // Returns true / false, or null when the popup isn't a category list (caller keeps searching). Which categories hold
+  // a source: tried first, in the fallbacks' order (LinkedIn: Job Board, then Social Media).
   const CATEGORY_HINTS = [
     [/linkedin|indeed|glassdoor|ziprecruiter|monster|dice|simplyhired|careerbuilder|wellfound|angellist/, ["job board", "social media"]],
     [/handshake/, ["university", "job board"]],
@@ -605,10 +596,6 @@
         await closeAll();
         return false;
       }
-      // Wait for the sub-list's options to load (NVEXA read [] when it was read right after the click):
-      // any row that isn't the "No Items." placeholder or a top-level category name (a header row).
-      // Rows with a chevron count too, in case the sub-list's options carry one; if such a row is a
-      // nested category, clicking it selects nothing and the attempt ends safely.
       const isOptionRow = (o) => o.text && !isPlaceholder(o) && !cats.includes(o.text);
       const l = await waitFor(() => {
         const lb = visibleListbox();
@@ -803,8 +790,6 @@
     if (v?.fos && f.type === "multi") return setFieldOfStudy(f, v);
     // A literal (AAF.literal) off a text box is its text.
     if (v && typeof v === "object" && v.literal && !["text", "textarea"].includes(f.type)) v = v.text;
-    // A search prompt's learned set ({ checkAll } from AAF.learnedFill: "Energy | Retail"): every item is selected, one
-    // search each (an array here would be an ordered fallback list, and only the first would be added).
     if (Array.isArray(v?.checkAll) && f.type === "multi") {
       let ok = true;
       for (const x of v.checkAll) {
@@ -817,8 +802,6 @@
     if (Array.isArray(v?.checkAll)) return f.type === "checkgroup" ? AAF.checkAllMatching(f, v.checkAll, v.what, v.match) : false;
     if (Array.isArray(v?.school)) return f.type === "multi" ? setSchool(f, v.school) : setFieldRaw(f, v.school[0]);
     if (v?.fos && (f.type === "text" || f.type === "textarea")) return setFieldRaw(f, v.steps[0][0]);
-    // Ordered steps { steps: [[alts], ...], what, exclude } (e.g. Phone Device Type): the same chooser
-    // as Degree, over the full option list, first matching step wins; `exclude` options never chosen.
     if (v && typeof v === "object" && Array.isArray(v.steps)) {
       const r = await chooseStep(f, v.steps, v.what || f.label, v.exclude, v.near);
       // The same-city fallback (shared place matching, AAF.inMetro): blue, like the form portals.
@@ -899,7 +882,6 @@
     return false;
   }
 
-  // Option texts for Claude: dropdowns are scroll-collected; radios / checkbox groups read directly.
   async function readOptions(f) {
     if (f.type === "dropdown") return readDropdown(f);
     if (f.type === "radio") return choiceOptions(f.c, "radio").map((o) => o.text);
@@ -1139,7 +1121,7 @@
   //     is left yellow (chips aren't removed).
   //   - Panels matching no entry: resume-parse junk (`junkWhy`: a required field empty, a title / company that is
   //     really an entry's location or "<company> <location>", a project from your resume) is deleted with the
-  //     panel's own Delete button (Options "Clean up resume-parsed work / education panels", default on), logged
+  //     panel's own Delete button, logged
   //     `deleted resume-parse panel: "..." (...)`; anything else (a real job not in your profile) is left as is,
   //     outlined yellow.
   //   - Only then do entries with no panel get one: an empty panel first, else Add. So no entry is added twice.
@@ -1290,7 +1272,7 @@
           }
           dbg(`${what}: clicked Delete on the "${nameOf(o)}" panel (${junk}), but it's still there; left for you`);
         } else dbg(`${what}: the "${nameOf(o)}" panel looks like resume-parse junk (${junk}), but it has no Delete button; left for you`);
-      } else if (junk) dbg(`${what}: the "${nameOf(o)}" panel looks like resume-parse junk (${junk}); cleanup is off in Options, left for you`);
+      } else if (junk) dbg(`${what}: the "${nameOf(o)}" panel looks like resume-parse junk (${junk}); cleanup is off in your profile, left for you`);
       else dbg(`${what}: the "${nameOf(o)}" panel matches none of your entries; left as is for you to review or delete`);
       mark({ c: panelEl(o.a) }, "needs");
       res.needs++;
@@ -1318,9 +1300,6 @@
     }
     return res;
   }
-  // Why an unmatched panel is resume-parse junk ("" = it isn't): a required field empty, a title / company that is
-  // really one of your entries' locations, or "<an entry's company or title> <location / Remote>" ("Contoso Remote"),
-  // or a project from your resume / Options "Projects to highlight" ("Microcontroller-Based Clock ...").
   function junkWhy(o, { fieldIn, valueOf, required, entries, p }) {
     for (const rx of required) {
       const f = fieldIn(o.a, rx);
@@ -1340,8 +1319,6 @@
     }
     return "";
   }
-  // Project names: Options "Projects to highlight" ("Name: what it shows best"), and the lines of the resume
-  // text's Projects section (the part before " | ", " - ", ":" or "(").
   function projectNames(p) {
     const out = String(p.projectsHighlight || "").split("\n").map((l) => l.split(":")[0]);
     const lines = String(p.resumeText || "").split("\n");
@@ -1359,10 +1336,9 @@
   const schoolNames = (x) => [x.school, ...(/\|/.test(x.schoolAliases || "") ? splitAlts(x.schoolAliases) : String(x.schoolAliases || "").split(",").map((t) => t.trim()))].filter(Boolean);
   const sameSchool = (name, x) => schoolNames(x).some((n) => norm(n) === norm(name) || hasPhrase(name, n) || hasPhrase(n, name));
 
-  // Tries each step against the FULL option list (scroll-collected, since listboxes are virtualized)
-  // and picks the first that matches. Non-dropdowns get each alternative typed/searched in turn.
-  // Returns { step (1-based, 0 = none), text }. `what` labels the log lines.
-  // exclude: a regex (on normalized option text) for options that must never be chosen.
+  // Tries each step against the FULL option list (scroll-collected, since listboxes are virtualized) and picks the
+  // first that matches. Non-dropdowns get each alternative typed/searched in turn. Returns { step (1-based, 0 = none),
+  // text }.
   async function chooseStep(f, steps, what, exclude = null, near = "") {
     const r = await chooseStepOnce(f, steps, what, exclude, near);
     if (f.type !== "dropdown" || !r.step) return r;
@@ -1442,8 +1418,7 @@
   async function fillLanguages(p, stats) {
     let sec = sectionOf("languages");
     if (!sec) return;
-    // Tag the section so the main pass never treats its fields as application questions (BoFL's
-    // unmatched "Written and Spoken" was sent to Claude). Language fields are only filled here.
+    // Language fields are only filled here.
     const tag = () => {
       // Never tag a container that also holds other sections (that would hide their fields).
       const others = [...sec.querySelectorAll("h2,h3,h4,h5,[role='heading']")].some((h) => /work experience|education|skills|websites/.test(norm(h.innerText)));
@@ -1576,8 +1551,6 @@
     if (!skills.length) return 0;
     const find = skillsField;
     if (!find()) return 0; // no skills field on this step (fillSections logs it when it never appears on My Experience)
-    // Skills this site's list doesn't have, remembered per Workday tenant ("ex.wd5") for 7 days
-    // (chrome.storage `skillMisses`, shown in Options with a Clear button): skipped with one log line.
     const tenant = location.hostname.replace(/\.myworkday(jobs|site)?\.com$/i, "");
     const site = tenant || "this site";
     const DAYS7 = 7 * 864e5;
@@ -1587,7 +1560,7 @@
     } catch {}
     const known = misses[tenant] || {};
     const skipped = skills.filter((alts) => Date.now() - (known[norm(alts[0])]?.at || 0) < DAYS7);
-    if (skipped.length) dbg(`skills: skipped ${skipped.length}, not in this site's list (not found on ${site} in the last 7 days; Options can clear it): ${skipped.map((a) => a[0]).join(", ")}`);
+    if (skipped.length) dbg(`skills: skipped ${skipped.length}, not in this site's list (not found on ${site} in the last 7 days): ${skipped.map((a) => a[0]).join(", ")}`);
     let n = 0;
     const missed = [];
     const times = [];
@@ -1887,22 +1860,17 @@
     if (want("skills")) await fillSkills(p); // counts one per skill chip as it's added (AAF.run.extra)
   }
 
-  // -------------------------------------------------------------- learning wiring
-  // User answers on the page -> AAF.learn (which applies the sensitive / application-page rules and logs every skip).
   // Every field type the fill knows: text, textarea, dropdown, search prompt (multi), radio, checkbox, checkbox group,
-  // date. The field is found the way the fill finds it (fieldContainers + describe: the innermost field holding what you
-  // touched), and a choice is read from the live field once the page has updated, the way the fill reads it. A checkbox
-  // group (and a search prompt's chips) waits until your ticks settle (2 s after the last), so one save carries the
-  // final set, like the form portals (shared/form.js answeredSoon). Before 1.2.2 a checkbox change returned silently: a
-  // business-group checkbox group answered by hand left no learn line at all.
+  // date. The field is found the way the fill finds it (fieldContainers + describe: the innermost field holding what
+  // you touched), and a choice is read from the live field once the page has updated, the way the fill reads it. A
+  // checkbox group (and a search prompt's chips) waits until your ticks settle (2 s after the last), so one save
+  // carries the final set, like the form portals (shared/form.js answeredSoon).
   function fieldAt(el) {
     if (!el?.closest) return null;
     const cs = fieldContainers().filter((c) => c.contains(el));
     const c = cs.find((x) => !cs.some((o) => o !== x && x.contains(o))) || el.closest('[data-automation-id^="formField"], fieldset');
     return c ? describe(c) : null;
   }
-  // The answer as the fill reads it: a checkbox group's ticked options and a search prompt's chips " | "-separated (reused
-  // as "check all of these"); otherwise what the field shows.
   function learnValue(f) {
     if (f.type === "checkgroup") return choiceOptions(f.c, "checkbox").filter((o) => o.el.checked).map((o) => o.text).join(" | ");
     if (f.type === "multi") return [...f.c.querySelectorAll('[data-automation-id="selectedItem"]')].map((e) => e.innerText.trim()).filter(Boolean).join(" | ");
@@ -1960,12 +1928,10 @@
         const f = fieldAt(t);
         if (!f) return;
         if (f.type === "checkbox") {
-          // A single checkbox (consent, "I agree", an opt-in): never learned, only its outline taken away.
           if (f.c.dataset.wdaf) unmark(f.c);
           return;
         }
         if (f.type === "checkgroup" || f.type === "radio" || f.type === "date") return answeredSoon(f);
-        // A search prompt's box holds your search text, not the answer: the chips are learned when you pick (above).
         if (f.type === "multi" || f.type === "dropdown") return;
         const v = t.value;
         if (v) AAF.answered(f);
@@ -1995,7 +1961,6 @@
     return got;
   }
 
-  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
   const jobMeta = () => ({ role: document.querySelector('[data-automation-id="jobPostingHeader"]')?.innerText });
 
   AAF.adapters.workday = {
