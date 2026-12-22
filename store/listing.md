@@ -17,7 +17,8 @@ yourself.
 
 Works on application forms from Workday, Greenhouse, Lever, Ashby, iCIMS, Workable, Rippling, Gem and more.
 
-It never submits an application, creates an account, types a password or ticks an "I agree" or "I certify" box for you. Your details stay in your browser's memory
+It never submits an application, creates an account or types a password for you. It is designed to leave signatures and "I agree" or
+"I certify" questions for you to answer. Your details stay in your browser's memory
 and are cleared when you close it. No ads, no analytics. The code is open source.
 
 This is a beta. It can miss a question or choose a wrong option, so read each form before you send it. You need a Jobzeta
