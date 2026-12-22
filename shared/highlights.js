@@ -8,9 +8,9 @@
   // ------------------------------------------------------------ highlights
   const COLORS = { needs: "#f59e0b", ai: "#3b82f6", review: "#3b82f6", trap: "#dc2626", honesty: "#dc2626" };
   const TITLES = {
-    needs: "Application Autofill: answer this one yourself",
-    trap: "Application Autofill: possible AI-detection trap, leave it blank",
-    honesty: "Application Autofill: a question about using AI / tools on this application, answer it yourself",
+    needs: "Jobzeta Autofill: answer this one yourself",
+    trap: "Jobzeta Autofill: possible AI-detection trap, leave it blank",
+    honesty: "Jobzeta Autofill: a question about using AI / tools on this application, answer it yourself",
   };
   function mark(f, kind) {
     AAF.handled?.(f);
@@ -19,7 +19,7 @@
     c.style.outline = `2px solid ${COLORS[kind]}`;
     c.style.outlineOffset = "4px";
     c.style.borderRadius = "6px";
-    c.title = TITLES[kind] || "Application Autofill: filled automatically, double-check it";
+    c.title = TITLES[kind] || "Jobzeta Autofill: filled automatically, double-check it";
   }
   function unmark(c) {
     delete c.dataset.wdaf;

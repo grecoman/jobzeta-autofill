@@ -2488,6 +2488,7 @@
       addEventListener("pagehide", onLeave);
       cfg.beforeUpload?.();
       // Never click "Attach" / "Upload File": it opens the OS file dialog. Set the input's files directly.
+      const group = input.closest('[role="group"]') || input.closest(cfg.fileBoxSel) || input.parentElement; // what's inside is replaced while it uploads
       input.files = dt.files;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2500,6 +2501,8 @@
         dbg("resume: uploaded; the page is reloading with the parsed resume");
         return "reload";
       }
+      // Not there yet: checked once more when the fill ends (shared/main.js), so a failed upload is theirs to redo.
+      if (!ok) AAF.run.resumeCheck = { box: group, uploaded: () => (input.isConnected && input.files.length > 0) || uploaded() };
       const settled = await cfg.afterUploadSettled?.();
       if (!settled?.quiet) dbg(`resume: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
       if (ok && prior.old && prior.state !== "replacing") dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);

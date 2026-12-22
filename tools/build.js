@@ -1,5 +1,5 @@
 // node tools/build.js                                  -> dist/jobzeta-autofill-<version>.zip, for the Chrome Web Store
-// node tools/build.js --origin=http://localhost:3105   -> dist/dev, an unpacked copy that talks to a local Jobzeta
+// node tools/build.js --origin=http://localhost:3105   -> dist/dev (or --out=folder), an unpacked copy for a local Jobzeta
 // Only what the manifest and the popup load goes in, plus the licenses. No dependencies.
 const fs = require("fs"), path = require("path"), zlib = require("zlib");
 const root = path.join(__dirname, ".."), dist = path.join(root, "dist"), read = (f) => fs.readFileSync(path.join(root, f)), text = (f) => read(f).toString("utf8");
@@ -14,7 +14,7 @@ const unused = ["shared", "adapters"].flatMap((d) => fs.readdirSync(path.join(ro
 if (unused.length) { console.error("Nothing loads:", unused.join(", ")); process.exit(1); }
 
 if (origin) {
-  const out = path.join(dist, "dev"), host = new URL(origin).hostname; // match patterns carry no port
+  const out = path.resolve((process.argv.find((a) => a.startsWith("--out=")) || "").slice(6) || path.join(dist, "dev")), host = new URL(origin).hostname; // match patterns carry no port
   fs.rmSync(out, { recursive: true, force: true });
   for (const f of files) {
     let b = read(f);

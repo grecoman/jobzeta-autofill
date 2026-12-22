@@ -109,6 +109,9 @@
       AAF.fillBehind(r.behind);
       const res = await fillPage().catch(() => ({ error: "Autofill stopped. Reload the page and try again." }));
       AAF.fillBehind(false);
+      // They haven't touched this page yet: start them at the first question that needs them, else at the top.
+      const first = document.querySelector('[data-wdaf="needs"]');
+      if (!res?.error) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
     } else if (!hinted && window.top === window && Date.now() - waiting > 4000) {
       hinted = true;
@@ -265,6 +268,11 @@
   async function finishRun(stats, stopped) {
     stats.filled = AAF.run.filled.size + AAF.run.extra;
     stats.kept = AAF.run.kept.size;
+    const late = AAF.run.resumeCheck;
+    if (late?.box.isConnected && !stopped && !late.uploaded()) {
+      dbg("resume: still not shown on the form, left for you");
+      mark({ c: late.box, id: "resume", label: "Resume" }, "needs");
+    }
     stats.needs = document.querySelectorAll('[data-wdaf="needs"]').length;
     stats.blue = document.querySelectorAll('[data-wdaf="review"]').length;
     stats.review = stats.blue;

@@ -17,8 +17,8 @@ const FORM = `<!doctype html><title>Acme - Analyst</title><style>body{font:16px 
 
 (async () => {
   await new Promise((r) => server.listen(0, "localhost", r)); const origin = `http://localhost:${server.address().port}`;
-  execFileSync(process.execPath, [path.join(root, "tools/build.js"), `--origin=${origin}`]); const ext = fs.mkdtempSync(path.join(os.tmpdir(), "jz-ext-")), user = fs.mkdtempSync(path.join(os.tmpdir(), "jz-user-"));
-  fs.cpSync(path.join(root, "dist/dev"), ext, { recursive: true }); fs.rmSync(path.join(root, "dist/dev"), { recursive: true });
+  const ext = fs.mkdtempSync(path.join(os.tmpdir(), "jz-ext-")), user = fs.mkdtempSync(path.join(os.tmpdir(), "jz-user-"));
+  execFileSync(process.execPath, [path.join(root, "tools/build.js"), `--origin=${origin}`, `--out=${ext}`]); // never dist/dev: someone may have it loaded
   const c = await chromium.launchPersistentContext(user, { channel: "chromium", headless: true, viewport: { width: 1100, height: 800 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost"] });
   const snap = async (p, name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await p.screenshot({ path: path.join(shots, name + ".png") }); } };
   // A tab the extension opens starts loading before the made-up pages can answer in it, and no outside name resolves: load it again.
