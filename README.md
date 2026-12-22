@@ -1,24 +1,51 @@
-# Jobzeta Autofill
+# Jobzeta Autofill (beta)
 
-A Chrome extension that fills job application forms with your [Jobzeta](https://jobzeta.com) details and the resume for
-that job. You review every answer and submit it yourself: it never clicks Submit or Next, creates accounts, types
+A Chrome extension that fills in job application forms with your [Jobzeta](https://jobzeta.com) details and the resume for
+that job. **You check every answer and submit it yourself.** It never clicks Submit or Next, creates accounts, types
 passwords or solves CAPTCHAs. Questions it can't answer from your saved details are outlined in yellow for you.
 
-- **Where:** Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling, Workable (`adapters/`), and through
-  `adapters/bridge.js` Oracle, SuccessFactors, Paylocity, UKG, BambooHR, Recruitee, Jobvite, Breezy, Eightfold,
-  SmartRecruiters, Teamtailor, Pinpoint, JazzHR, Dayforce and ADP.
-- **Data:** pressing Fill sends the page's address to jobzeta.com, which replies with your details and resume
-  (`jobzeta.js`). They're kept in the extension's storage and replaced at every fill. Nothing is sent before you press Fill.
-- **AI answers and answer learning are off.** The engine supports both; neither has a Jobzeta review screen yet.
+It's a beta: it can miss a question or pick a wrong option, so read the form before you send it. Found a problem? Open an
+issue, or write to help@jobzeta.com. Please leave personal details out of issues.
+
+## How it works
+1. Choose **Autofill** on a job at Jobzeta, or open an application form and press the button on the page (Alt+Shift+F).
+2. The extension asks jobzeta.com for your details, using the sign-in already in your browser, and fills the form.
+3. You answer what's left, check it and submit. When the site confirms it, the job is marked as applied on Jobzeta.
+
+**Written and tested against saved forms:** Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling and Workable (`adapters/`).
+**Newer, less tested:** Oracle, SuccessFactors, Paylocity, UKG, BambooHR, Recruitee, Jobvite, Breezy, Eightfold,
+SmartRecruiters, Teamtailor, Pinpoint, JazzHR, Dayforce and ADP (`adapters/bridge.js`).
+
+## Your data
+Your details come from jobzeta.com when a fill starts and stay in the browser's memory until you close it; they're never
+written to disk. The extension talks to jobzeta.com only: no analytics, no ads, no AI service. What it sends is the address
+of the page you're filling and the id of the Jobzeta role. More: [jobzeta.com/privacy](https://jobzeta.com/privacy#autofill).
 
 ## Develop
-No build step: open `chrome://extensions`, turn on Developer mode, **Load unpacked**, pick this folder.
-`node tools/bridge-manifest.js` rewrites the bridge's hosts in `manifest.json`.
+No build step and no dependencies. In `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and pick this
+folder.
 
-    node --test tests/jobzeta.test.js     # the Jobzeta connection
-    node tests/fixtures.js                # the form engine's regression pages (needs playwright-core)
+| | |
+|---|---|
+| `background.js` | starts fills, remembers which job a tab was opened for |
+| `jobzeta.js` | everything exchanged with jobzeta.com |
+| `shared/site.js` | the messages a jobzeta.com page can exchange with the extension |
+| `shared/form.js`, `profile.js`, `main.js` | reading a form, choosing answers, running the fill |
+| `shared/submitted.js` | noticing that you submitted |
+| `adapters/` | what's particular to each application system |
+
+    node --test tests/*.test.js                          # no browser needed
+    node tests/golden.js                                 # 148 saved forms, compared with tests/golden.json
+    node tests/e2e.js                                    # the real extension, from Jobzeta to "applied"
+    node tests/history.js                                # a form that already lists your jobs and schools
+    node tools/build.js                                  # the zip for the Chrome Web Store
+    node tools/build.js --origin=http://localhost:3000   # dist/dev, for a local Jobzeta
+
+The browser tests need `playwright-core` (set `PLAYWRIGHT_CORE` to its folder if it isn't installed here). They use made-up
+people and never contact a real employer. After changing what a form gets, look at each difference `golden.js` prints, then
+record it with `--write`.
 
 ## License
 GPL-3.0 (`LICENSE`). Built from [Application Autofill](https://github.com/nusyislam/application-autofill) by Nusaybah Islam
-(MIT, `LICENSES/`) and site adapters from [Autograph](https://github.com/tonybolivar/autograph) by tonybolivar (GPL-3.0,
-`vendor/autograph/`). Not affiliated with those projects or with the application systems named above.
+(MIT, `LICENSES/`) and the site readers of [Autograph](https://github.com/tonybolivar/autograph) by tonybolivar (GPL-3.0,
+`vendor/autograph/`). Neither project, nor any application system named here, is affiliated with Jobzeta.
