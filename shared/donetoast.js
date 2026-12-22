@@ -93,7 +93,10 @@
       host.remove();
     };
     root.querySelector(".x").addEventListener("click", close);
-    setTimeout(close, data.action || data.note || n(data.traps) || n(data.honesty) ? 45000 : 15000);
+    // Counted from when it can be seen: a form filled in a background tab still has its message when they get there.
+    const closeLater = () => setTimeout(close, data.action || data.note || n(data.traps) || n(data.honesty) ? 45000 : 15000);
+    if (!document.hidden) closeLater();
+    else document.addEventListener("visibilitychange", closeLater, { once: true });
     (document.body || document.documentElement).appendChild(host);
     // Inside an iframe: the part of the frame that is on screen. An iframe can't read the page's scroll
     // position, but IntersectionObserver reports its elements against the top-level viewport, so a column

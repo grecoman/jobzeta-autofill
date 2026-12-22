@@ -5,40 +5,132 @@ importScripts("shared/donetoast.js", "shared/answers.js", "shared/hosts.js", "jo
 // The applicant's details live in memory only: gone when the browser closes, never written to disk.
 chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" }).catch(() => {});
 
-// ---- One record per tab a form is being filled in: { jobId, start, at, filled }. `start` = opened from Jobzeta, so the
-// form fills itself once, as soon as it appears. Kept in session storage: this worker can be stopped at any time.
+// ---- One record per tab a form is being filled in: { jobId, company, page, start, at, seen, auto, behind, filled, last }.
+// `start` = opened from Jobzeta, so the form fills itself once, as soon as it appears. `list` = the roles still to open, one
+// at a time. Both in session storage: this worker can be stopped at any time.
 const WAIT_MS = 15 * 60e3;
 let chain = Promise.resolve();
 const withTabs = (fn) => (chain = chain.catch(() => {}).then(async () => {
-  const { tabs = {} } = await chrome.storage.session.get("tabs");
-  const out = await fn(tabs);
-  await chrome.storage.session.set({ tabs });
-  return out;
+  const { tabs = {}, list = null } = await chrome.storage.session.get(["tabs", "list"]);
+  const box = { list };
+  try {
+    return await fn(tabs, box);
+  } finally {
+    await chrome.storage.session.set({ tabs, list: box.list });
+  }
 }));
 const tabRecord = (id) => withTabs((t) => (t[id] ? { ...t[id] } : null));
-chrome.tabs.onRemoved.addListener((id) => void withTabs((t) => void delete t[id]));
+chrome.tabs.onRemoved.addListener(async (id) => {
+  chrome.notifications.clear(`tab:${id}`);
+  await withTabs((t) => void delete t[id]);
+  listMoveOn(id);
+});
 
 // ---- To every open Jobzeta page: how this job's form is going.
 async function tellSite(jobId, state, extra = {}) {
   if (!jobId) return;
+  await withTabs((t) => { for (const r of Object.values(t)) if (r.jobId === jobId) r.last = { state, ...extra }; });
   for (const t of await chrome.tabs.query({ url: `${JOBZETA.ORIGIN}/*` })) chrome.tabs.sendMessage(t.id, { type: "SITE_STATUS", jobId, state, ...extra }).catch(() => {});
 }
+const validJob = ({ jobId, url }) => /^\d{1,18}$/.test(jobId) && URL.canParse(url) && new URL(url).protocol === "https:";
+// How long a page gets to show its form, then how long the fill gets.
+const FORM_MIN = 0.5, FILL_MIN = 2;
+async function openForm(t, job, tab, more = {}) {
+  const made = await chrome.tabs.create({ url: JZ_HOSTS.formUrl(job.url), ...tab }).catch(() => chrome.tabs.create({ url: JZ_HOSTS.formUrl(job.url), active: !!tab.active }));
+  t[made.id] = { jobId: job.jobId, company: job.company, start: true, at: Date.now(), page: JZ_HOSTS.jobKey(job.url), ...more };
+  await chrome.alarms.create(`form:${made.id}`, { delayInMinutes: FORM_MIN });
+  return made;
+}
 // "Apply with Autofill" on a job page: the form opens beside it and fills once.
-async function openFromSite({ jobId, url }, sender) {
-  let u;
-  try { u = new URL(url); } catch {}
-  if (u?.protocol !== "https:" || !/^\d{1,18}$/.test(String(jobId))) return { ok: false, error: "This job has no application link we can open." };
-  const tab = await chrome.tabs.create({ url: JZ_HOSTS.formUrl(u.href), index: sender.tab.index + 1, openerTabId: sender.tab.id });
-  await withTabs((t) => void (t[tab.id] = { jobId: String(jobId), start: true, at: Date.now(), page: JZ_HOSTS.jobKey(u.href) }));
-  // No supported form showed up: the page says so (a company's own form, a site we don't fill yet).
-  setTimeout(async () => {
-    const r = await tabRecord(tab.id);
-    if (r?.start && !r.seen) tellSite(jobId, "unsupported");
-  }, 25000);
+async function openFromSite(job, sender) {
+  if (!validJob(job)) return { ok: false, error: "This job has no application link we can open." };
+  await withTabs((t) => openForm(t, job, { active: true, index: sender.tab.index + 1, openerTabId: sender.tab.id }));
   return { ok: true };
 }
+// Several saved roles: one background tab after another, never taking the applicant away from their page.
+async function openAll(jobs, sender) {
+  const good = jobs.filter(validJob);
+  if (!good.length) return { ok: false, error: "These jobs have no application links we can open." };
+  const open = await withTabs((t, box) => {
+    const known = Object.values(t).filter((r) => r.jobId && !r.start && r.last);
+    box.list ??= { jobs: [], tabId: null, done: [], needs: 0, windowId: sender.tab.windowId, index: sender.tab.index };
+    const queued = new Set([...box.list.jobs.map((j) => j.jobId), t[box.list.tabId]?.jobId]);
+    // A form that's already open and filled stays as it is.
+    box.list.jobs.push(...good.filter((j) => !queued.has(j.jobId) && !known.some((r) => r.jobId === j.jobId)));
+    return known.filter((r) => good.some((j) => j.jobId === r.jobId));
+  });
+  (async () => {
+    for (const j of jobs) if (!validJob(j)) await tellSite(j.jobId, "unsupported");
+    for (const { jobId, last: { state, ...extra } } of open) await tellSite(jobId, state, extra);
+    await listNext();
+  })();
+  return { ok: true };
+}
+async function listNext() {
+  const r = await withTabs(async (t, box) => {
+    const l = box.list;
+    if (!l || l.tabId != null) return null;
+    const job = l.jobs.shift();
+    if (!job) { box.list = null; return { over: l }; }
+    l.tabId = (await openForm(t, job, { active: false, windowId: l.windowId, index: ++l.index }, { behind: true })).id;
+    return { job };
+  });
+  if (r?.job) await tellSite(r.job.jobId, "filling");
+  const n = r?.over?.done.length;
+  if (n) notify("list", n === 1 ? "Your form is ready" : `${n} forms are ready`, r.over.needs ? `${r.over.needs === n ? (n === 1 ? "It needs" : "They need") : `${r.over.needs} of them need${r.over.needs === 1 ? "s" : ""}`} an answer from you. Check, then submit.` : `Check ${n === 1 ? "it" : "each one"}, then submit.`, r.over.done);
+}
+// This tab's form is as far as it gets by itself: on to the next role.
+async function listMoveOn(tabId, { ready = false, needs = false } = {}) {
+  const mine = await withTabs((t, { list }) => {
+    if (list?.tabId !== tabId) return false;
+    list.tabId = null;
+    if (ready) { list.done.push(tabId); if (needs) list.needs++; }
+    return true;
+  });
+  if (mine) await listNext();
+}
+// Every way a form can fail to fill: the page is told, the applicant too if they're looking elsewhere, and a list goes on.
+async function formStuck(tabId, state, title, message, error) {
+  const r = await tabRecord(tabId);
+  if (!r) return;
+  await tellSite(r.jobId, state, error ? { error } : {});
+  await notifyTab(tabId, `${r.company || "An application form"}${title}`, message);
+  await listMoveOn(tabId);
+}
+chrome.alarms.onAlarm.addListener(async ({ name }) => {
+  const tabId = +name.match(/^form:(\d+)$/)?.[1];
+  const r = tabId && (await tabRecord(tabId));
+  if (!r) return;
+  if (r.start && !r.seen) return formStuck(tabId, "unsupported", ": this one is yours to fill in", "Autofill can't fill this site yet. Your resume and answers are on Jobzeta.");
+  // A posting whose form is behind its own Apply button or a sign-in: the fill still starts once it opens.
+  if (r.start) return formStuck(tabId, "needs_you", " needs you to open the form", "Press Apply or sign in on their page. Autofill starts when the form opens.");
+  if (r.auto) return formStuck(tabId, "unsupported", ": have a look at this form", "Filling it is taking longer than usual.");
+});
+
+// ---- Desktop notifications, only for a form the applicant isn't looking at. A click brings its tab to the front.
+async function showTab(tabId) {
+  const tab = await chrome.tabs.update(tabId, { active: true }).catch(() => null);
+  if (tab) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  return !!tab;
+}
+const notify = (id, title, message, tabs) => {
+  if (tabs) chrome.storage.session.set({ readyTabs: tabs });
+  chrome.notifications.create(id, { type: "basic", iconUrl: "icons/icon128.png", title, message });
+};
+async function notifyTab(tabId, title, message) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const win = tab && (await chrome.windows.get(tab.windowId).catch(() => null));
+  if (tab && !(tab.active && win?.focused)) notify(`tab:${tabId}`, title, message);
+}
+chrome.notifications.onClicked.addListener(async (id) => {
+  chrome.notifications.clear(id);
+  const { readyTabs = [] } = id === "list" ? await chrome.storage.session.get("readyTabs") : { readyTabs: [+id.slice(4)] };
+  for (const t of readyTabs) if (await showTab(t)) return;
+});
+chrome.tabs.onActivated.addListener(({ tabId }) => chrome.notifications.clear(`tab:${tabId}`));
 
 const reply = (p, sendResponse, failed) => (Promise.resolve(p).then(sendResponse, () => sendResponse(failed)), true);
+const fromSite = (s, send, fn) => (s.url?.startsWith(JOBZETA.ORIGIN + "/") && s.frameId === 0 ? reply(fn(), send, { ok: false, error: "The form couldn't be opened." }) : void send({ ok: false }));
 const HANDLERS = {
   // An unthrottled timer for content scripts in hidden tabs (shared/core.js delay()).
   WAKE: (msg, s, send) => (setTimeout(() => send(true), Math.min(Math.max(msg.ms || 0, 4), 60000)), true),
@@ -62,8 +154,16 @@ const HANDLERS = {
     const r = t[s.tab.id];
     const start = !!r?.start && Date.now() - r.at <= WAIT_MS;
     if (r) Object.assign(r, { start: false, auto: start });
-    return { start };
+    if (start) chrome.alarms.create(`form:${s.tab.id}`, { delayInMinutes: FILL_MIN });
+    return { start, behind: !!r?.behind };
   }), send, { start: false }),
+  // The fill it started couldn't: signed out, offline, too many at once. The rest of a list would fail the same way.
+  FILL_FAILED: (msg, s) => void (async () => {
+    chrome.alarms.clear(`form:${s.tab.id}`);
+    const rest = await withTabs((t, { list }) => (list?.tabId === s.tab.id && msg.code ? list.jobs.splice(0) : []));
+    await formStuck(s.tab.id, "unsupported", " isn't filled in yet", String(msg.error), String(msg.error));
+    for (const j of rest) await tellSite(j.jobId, "unsupported", { error: String(msg.error) });
+  })(),
   // The start of every fill: this applicant's details, and the resume for this job.
   JOBZETA_SYNC: (msg, s, send) => reply((async () => {
     const r = await tabRecord(s.tab.id);
@@ -73,7 +173,11 @@ const HANDLERS = {
     const site = (k) => k.split("/")[0];
     const jobId = r?.jobId && (r.page === page || (r.auto && site(r.page) !== site(page))) ? r.jobId : undefined;
     const res = await JOBZETA.sync([s.tab.url, s.url], jobId);
-    await withTabs((t) => void (res.job ? (t[s.tab.id] = { jobId: res.job.id, page, at: Date.now() }) : res.ok && delete t[s.tab.id]));
+    await withTabs((t) => {
+      // The role it was opened for stays (the same posting can be listed twice); any other posting starts afresh.
+      if (res.job) t[s.tab.id] = { ...(jobId && t[s.tab.id]), jobId: jobId ?? res.job.id, company: res.job.company, page, at: Date.now() };
+      else if (res.ok && !jobId) delete t[s.tab.id];
+    });
     return res;
   })(), send, { code: "unavailable", error: "Jobzeta couldn't load your details. Try again in a moment." }),
   // The site itself confirmed the application after the applicant's own submit click (shared/submitted.js).
@@ -85,7 +189,13 @@ const HANDLERS = {
     await withTabs((t) => void delete t[s.tab.id]);
     return { marked };
   })(), send, { marked: false }),
-  SITE_OPEN: (msg, s, send) => (s.url?.startsWith(JOBZETA.ORIGIN + "/") && s.frameId === 0 ? reply(openFromSite(msg, s), send, { ok: false, error: "The form couldn't be opened." }) : send({ ok: false })),
+  SITE_OPEN: (msg, s, send) => fromSite(s, send, () => openFromSite(msg, s)),
+  SITE_OPEN_ALL: (msg, s, send) => fromSite(s, send, () => openAll(msg.jobs, s)),
+  SITE_SHOW: (msg, s, send) => fromSite(s, send, async () => {
+    const ids = await withTabs((t) => Object.keys(t).filter((id) => t[id].jobId === msg.jobId).sort((a, b) => t[b].at - t[a].at));
+    for (const id of ids) if (await showTab(+id)) return { ok: true };
+    return { ok: false, error: "That form's tab is closed." };
+  }),
 };
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   const h = Object.hasOwn(HANDLERS, msg?.type) && HANDLERS[msg.type];
@@ -149,8 +259,15 @@ async function fillProgress(data, { tab, frameId = 0 }) {
 async function fillDone(data, { tab, frameId = 0 }) {
   runningFills.delete(tab.id);
   lastFillFrame.set(tab.id, frameId);
-  const r = await withTabs((t) => { if (t[tab.id] && data.filled + data.kept > 0) t[tab.id].filled = true; return t[tab.id]; });
-  if (r?.jobId && !data.stopped) tellSite(r.jobId, data.needs ? "needs_you" : "filled", { filled: data.filled + data.kept, needs: data.needs });
+  chrome.alarms.clear(`form:${tab.id}`);
+  const r = await withTabs((t) => { const x = t[tab.id]; if (x) { x.filled ||= data.filled + data.kept > 0; x.auto = false; } return x && { ...x }; });
+  if (data.stopped) await tellSite(r?.jobId, "needs_you", { filled: data.filled + data.kept });
+  else {
+    const n = Number(data.needs) || 0;
+    if (r?.jobId) await tellSite(r.jobId, n ? "needs_you" : "filled", { filled: data.filled + data.kept, needs: n });
+    if (n) await notifyTab(tab.id, `${r?.company || "Your application"}: ${n} question${n === 1 ? " needs" : "s need"} you`, "The rest is filled in. Answer, check the form and submit.");
+  }
+  void listMoveOn(tab.id, { ready: !data.stopped, needs: data.needs > 0 });
   return { shown: !frameId || (await showOnTop(tab.id, "SHOW_RESULT", data, globalThis.AAF_DONE_TOAST)) };
 }
 

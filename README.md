@@ -10,6 +10,8 @@ issue, or write to help@jobzeta.com. Please leave personal details out of issues
 ## How it works
 1. Choose **Autofill** on a job at Jobzeta, or open an application form and press the button on the page (Alt+Shift+F).
 2. The extension asks jobzeta.com for your details, using the sign-in already in your browser, and fills the form.
+   From Jobzeta you can also fill several saved roles at once: each opens in a background tab, one after another, and a
+   notification tells you when a form needs you.
 3. You answer what's left, check it and submit. When the site confirms it, the job is marked as applied on Jobzeta.
 
 **Written and tested against saved forms:** Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling and Workable (`adapters/`).

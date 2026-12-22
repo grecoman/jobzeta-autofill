@@ -26,7 +26,8 @@
   };
   const abbrevIn = (text, alt) => {
     const letters = alt.replace(/[^A-Za-z]/g, "");
-    const rx = new RegExp("(^|[^A-Za-z])" + letters.split("").map((ch) => ch + "\\.?").join("") + "(?![A-Za-z])");
+    // Never part of a longer one: "B.A." isn't in "M.B.A." or "B.A.S.".
+    const rx = new RegExp("(?<![A-Za-z]\\.?)" + letters.split("").map((ch) => ch + "\\.?").join("") + "(?!\\.?[A-Za-z])");
     return rx.test(text);
   };
 

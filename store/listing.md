@@ -12,6 +12,7 @@ yourself.
 - Fills your contact details, work history, education, links and common questions
 - Attaches the resume and cover letter you made for that job on Jobzeta
 - Outlines the questions that need you, so you can see what's left
+- Fills several saved roles one after another, and notifies you when a form needs an answer
 - Marks the job as applied on Jobzeta after you submit
 
 Works on application forms from Workday, Greenhouse, Lever, Ashby, iCIMS, Workable, Rippling, Gem and more.
@@ -28,6 +29,8 @@ account.
 - `storage`: holds the applicant's details in memory during a session, and the ids of submitted jobs not yet recorded.
 - `activeTab`, `scripting`: fill the tab the applicant asks for when it was open before the extension was installed, and show
   the progress message around a form embedded in a company's page.
+- `alarms`: moves on when a form takes too long, so one page can't hold up the rest.
+- `notifications`: tells the applicant when a form in another tab needs their answer or is ready to check.
 - Host access, application sites: read the form's questions and fill them in.
 - Host access, jobzeta.com: get the applicant's details with their sign-in, and mark a submitted job as applied.
 - Remote code: none.

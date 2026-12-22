@@ -104,7 +104,12 @@
     if (!waiting || asked || running) return;
     if (A.isFormPage() && !A.passiveFrame?.()) {
       asked = true;
-      if ((await tell("FORM_READY"))?.start) fillPage();
+      const r = await tell("FORM_READY");
+      if (!r?.start) return;
+      AAF.fillBehind(r.behind);
+      const res = await fillPage().catch(() => ({ error: "Autofill stopped. Reload the page and try again." }));
+      AAF.fillBehind(false);
+      if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
     } else if (!hinted && window.top === window && Date.now() - waiting > 4000) {
       hinted = true;
       toast("Press <b>Apply</b> on this page. Autofill starts when the form opens.", 20000);

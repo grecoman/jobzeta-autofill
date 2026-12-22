@@ -43,7 +43,7 @@
       return true;
     }
   })();
-  const pause = { total: 0, since: 0, blurred: false, depth: 0, what: [], filling: false };
+  const pause = { total: 0, since: 0, blurred: false, behind: false, depth: 0, what: [], filling: false };
   // A window blur DURING a fill pauses focus steps (top frame only: an embedded form's frame blurs
   // whenever the user clicks the surrounding page). A fill started from the toolbar popup or with
   // DevTools focused begins unfocused without any event, and isn't paused for that.
@@ -51,7 +51,10 @@
     if (pause.filling && !inFrame) pause.blurred = true;
   });
   window.addEventListener("focus", () => (pause.blurred = false));
-  const isActive = () => !document.hidden && !pause.blurred;
+  // `behind`: this fill was started for a tab the applicant isn't looking at (a list from Jobzeta). Measured on Greenhouse,
+  // Workable and Lever: the same answers land in a hidden tab, so nothing waits for it to be opened.
+  const isActive = () => pause.behind || (!document.hidden && !pause.blurred);
+  AAF.fillBehind = (on) => (pause.behind = !!on);
   const now = () => Date.now() - pause.total - (pause.since ? Date.now() - pause.since : 0);
   function delay(ms) {
     ms = Math.max(4, ms || 0);
