@@ -6,8 +6,7 @@
 //     activeTab grant from the popup / Alt+Shift+F. Nothing else is ever injected into the top page.
 // It must not use anything outside itself (chrome.scripting serializes the function).
 //
-// data: { filled, kept, needs, blue, drafts, aiError, site, track: { key } }   track = this job's entry in the
-//       application tracker, still "filled": the toast gets a "Mark submitted" button (background.js TRACK_SUBMIT)
+// data: { filled, kept, needs, blue, site, note, action, traps, honesty, stopped }
 // opts: { local }  "need you" scrolls this document to the first yellow field (else it asks the background
 //                  to scroll the frame that filled);
 //       { frame }  inside an iframe: placed in the part of the iframe that is visible on screen (an embedded
@@ -26,13 +25,17 @@
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
       <style>
-        .box{font:13px/1.45 system-ui,sans-serif;max-width:300px;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:10px;padding:10px 30px 10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.18);position:relative}
+        .box{font:14px/1.5 system-ui,sans-serif;width:290px;box-sizing:border-box;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:12px;padding:14px 34px 14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.18);display:grid;gap:4px}
+        .head{font-weight:650;font-size:15px}
+        .note{color:#4b5563;font-size:13px;display:block;margin-top:4px}
         .x{all:unset;position:absolute;top:6px;right:8px;cursor:pointer;color:#6b7280;font-size:15px;line-height:1}
         .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
         .needs{cursor:pointer;text-decoration:underline}
-        .mut{color:#6b7280}
+        .mut{color:#4b5563;font-size:13px}
+        .act{all:unset;cursor:pointer;margin-top:6px;background:#111827;color:#fff;padding:6px 14px;border-radius:8px;font-weight:600;font-size:13px;justify-self:start}
+        .act:focus-visible,.x:focus-visible,.needs:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
       </style>
-      <div class="box"><button class="x" title="Close">&times;</button></div>`;
+      <div class="box"><button class="x" title="Close" aria-label="Close">&times;</button></div>`;
     const box = root.querySelector(".box");
     const line = (text, color, cls) => {
       const d = document.createElement("div");
@@ -50,49 +53,27 @@
       return t;
     };
     const n = (v) => Number(v) || 0;
+    const total = n(data.filled) + n(data.kept), many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
     const head = document.createElement("div");
-    const b = document.createElement("b");
-    b.textContent = data.stopped ? "Stopped." : "Done.";
-    head.append(b, ` Filled ${n(data.filled)}, kept ${n(data.kept)} (already correct).`);
+    head.className = "head";
+    head.textContent = data.stopped ? `Stopped. ${many(total, "answer", "answers")} filled so far` : total ? `${many(total, "answer", "answers")} filled` : "Nothing to fill on this page";
     box.appendChild(head);
-    if (data.aiError) line(`Claude error: ${data.aiError}`);
-    if (n(data.honesty)) line(`${n(data.honesty)} question${n(data.honesty) === 1 ? "" : "s"} about using AI / tools on this application (red): answer yourself`, "#dc2626");
-    if (n(data.traps)) line(`${n(data.traps)} possible AI-detection trap${n(data.traps) === 1 ? "" : "s"} (red): leave blank`, "#dc2626");
-    if (data.note) line(data.note, "#f59e0b");
-    const needs = line(`${n(data.needs)} need you (yellow)`, "#f59e0b", n(data.needs) ? "needs" : "");
-    if (n(data.blue)) line(`${n(data.blue)} to double-check (blue)`, "#3b82f6");
-    line(`${n(data.drafts)} draft${n(data.drafts) === 1 ? "" : "s"} to review`);
-    line("Review, then continue / submit yourself.", null, "mut");
+    const needs = n(data.needs) ? line(`${many(n(data.needs), "question needs", "questions need")} you`, "#f59e0b", "needs") : null;
+    if (n(data.blue)) line(`${many(n(data.blue), "answer", "answers")} worth a second look`, "#3b82f6");
+    if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, "#dc2626");
+    if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, "#dc2626");
+    if (data.note) line(data.note, null, "note");
+    if (total) line("Check the form, then submit it yourself.", null, "mut");
     // An adapter's follow-up action (YC: "Redraft note"), only where the content script shows the toast itself.
     if (data.action && typeof opts.onAction === "function") {
       const b2 = document.createElement("button");
       b2.textContent = data.action;
-      b2.style.cssText = "all:unset;cursor:pointer;margin-top:6px;background:#111827;color:#fff;padding:4px 10px;border-radius:999px;font-weight:600;display:inline-block";
+      b2.className = "act";
       b2.addEventListener("click", () => {
         host.remove();
         opts.onAction();
       });
       box.appendChild(b2);
-    }
-    // The application tracker: marks this job submitted (you submitted it; nothing on the page is clicked).
-    if (data.track && data.track.key) {
-      const b3 = document.createElement("button");
-      b3.className = "track";
-      b3.textContent = "Mark submitted";
-      b3.title = "Record this application as submitted (Options, Applications)";
-      b3.style.cssText = "all:unset;cursor:pointer;margin:6px 6px 0 0;border:1px solid #d1d5db;color:#111827;padding:3px 10px;border-radius:999px;font-weight:600;display:inline-block";
-      b3.addEventListener("click", async () => {
-        if (b3.getAttribute("aria-disabled")) return;
-        b3.setAttribute("aria-disabled", "true");
-        b3.style.cursor = "default";
-        let r = null;
-        try {
-          r = await chrome.runtime.sendMessage({ type: "TRACK_SUBMIT", key: data.track.key });
-        } catch {}
-        b3.textContent = r && r.entry ? "Marked submitted \u2713" : "Couldn't save, try again";
-        if (!(r && r.entry)) b3.removeAttribute("aria-disabled");
-      });
-      box.appendChild(b3);
     }
     if (n(data.needs)) {
       needs.title = "Scroll to the first field that needs you";
@@ -112,7 +93,7 @@
       host.remove();
     };
     root.querySelector(".x").addEventListener("click", close);
-    setTimeout(close, data.track || data.action || data.note || n(data.traps) || n(data.honesty) ? 30000 : 10000);
+    setTimeout(close, data.action || data.note || n(data.traps) || n(data.honesty) ? 45000 : 15000);
     (document.body || document.documentElement).appendChild(host);
     // Inside an iframe: the part of the frame that is on screen. An iframe can't read the page's scroll
     // position, but IntersectionObserver reports its elements against the top-level viewport, so a column

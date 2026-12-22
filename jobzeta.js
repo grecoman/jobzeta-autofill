@@ -77,35 +77,48 @@
       applicationLocation: a.city ? { search: a.city, matches: [us && [a.city, abbr, "USA"], [a.city, state, us ? "United States" : country], [a.city, abbr]].filter(Boolean).map((x) => x.filter(Boolean).join(", ")).join(" | ") } : { search: "", matches: "" },
       answers: { highestCompleted: highestCompleted(education.map((x) => ({ degree: x.degree, done: finished(x, now) }))), workAuth: yes(w.authorized), sponsorship: yes(w.needsSponsorship), over18: yes(w.over18), relocate: yes(w.willingToRelocate), citizen: status ? (status === "citizen" ? "Yes" : "No") : yes(w.usCitizen), citizenshipStatus: status, usPerson: usPerson(status), clearance: CLEARED[w.clearance] || "", clearanceLevel: w.clearance || "", shifts: w.shifts || [], essentialFunctions: yes(w.essentialFunctions), homeState: state, homeUS: a.country ? us : undefined, travel: "", restrictions: w.nonCompete === "no" ? "None" : "", sms: yes(w.textConsent), previousEmployers: (ctx.experience || []).map((x) => x.company).filter(Boolean).join(","), earliestStart: startDate(w.startAvailability, now), noticePeriod: w.noticePeriod || "", pay: pay.amount ? { min: pay.amount, max: pay.max || null, period: pay.period || "year", currency: pay.currency || "USD" } : null, officeMetro: a.city || "" },
       eeo: { gender: eeo(e.gender), hispanic: e.race === "Hispanic or Latino" && eeo(e.hispanicLatino) === DECLINE ? "Yes" : eeo(e.hispanicLatino), race: eeo(e.race), veteran: eeo(e.veteran), disability: eeo(e.disability) },
-      api: { key: "" },
     };
     return { profile, resumeFile: pdf(ctx.resume), coverFile: pdf(ctx.coverLetter) };
   }
 
-  // AI answers and answer learning stay off: neither has a Jobzeta review screen yet, so unknown questions are left yellow.
-  const SETTINGS = { useAI: false, learn: false, drafts: false, threshold: 0.75, notifyDone: true };
-
   // { ok, job, tailored } or { error, code }. On any failure nothing old is used: a resume tailored for another job, or
   // another account's details, must never reach a form.
-  async function sync(pages) {
-    const { standalone } = await chrome.storage.local.get("standalone"); // tests only: a seeded profile, no Jobzeta
+  async function sync(pages, jobId) {
+    void applied();
+    const { standalone } = await chrome.storage.session.get("standalone"); // tests only: a seeded profile, no Jobzeta
     if (standalone) return { ok: true };
-    await chrome.storage.local.remove(["profile", "resumeFile", "coverFile"]);
+    await chrome.storage.session.remove(["profile", "resumeFile", "coverFile"]);
     let r;
     try {
-      r = await fetch(`${ORIGIN}/api/extension/context`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ pages: [...new Set(pages.filter(Boolean))].slice(0, 4) }), signal: AbortSignal.timeout(15000) });
+      r = await fetch(`${ORIGIN}/api/extension/context`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ pages: [...new Set(pages.filter(Boolean))].slice(0, 4), ...(jobId && { jobId }) }), signal: AbortSignal.timeout(15000) });
     } catch {
       return { code: "offline", error: "Couldn't reach Jobzeta. Check your connection and try again." };
     }
     if (r.status === 401) return { code: "signed_out", error: "Sign in to Jobzeta first, then try again." };
+    if (r.status === 429) return { code: "busy", error: "That's a lot of forms at once. Wait a minute, then try again." };
     if (!r.ok) return { code: "unavailable", error: "Jobzeta couldn't load your details. Try again in a moment." };
     const ctx = await r.json().catch(() => null);
     if (!ctx?.profile) return { code: "unavailable", error: "Jobzeta couldn't load your details. Try again in a moment." };
     if (!ctx.setupDone) return { code: "setup", error: "Finish your application details on Jobzeta first." };
     const stored = toStored(ctx);
-    await chrome.storage.local.set({ profile: stored.profile, settings: SETTINGS, ...(stored.resumeFile && { resumeFile: stored.resumeFile }), ...(stored.coverFile && { coverFile: stored.coverFile }) });
+    await chrome.storage.session.set({ profile: stored.profile, ...(stored.resumeFile && { resumeFile: stored.resumeFile }), ...(stored.coverFile && { coverFile: stored.coverFile }) });
     return { ok: true, job: ctx.job, tailored: !!ctx.resume?.tailored, resume: !!ctx.resume, gaps: gaps(stored.profile) };
   }
 
-  globalThis.JOBZETA = { ORIGIN, toStored, sync, startDate, gaps };
+  // The applicant submitted this job's form: mark it applied. Only the job's id is sent. Kept and sent later when Jobzeta
+  // can't be reached; without an id, just sends what was kept.
+  async function applied(jobId) {
+    const { unsent = [] } = await chrome.storage.local.get("unsent");
+    const ids = [...new Set([...unsent, jobId].filter(Boolean).map(String))].slice(-20);
+    if (!ids.length) return false;
+    const left = [];
+    for (const id of ids) {
+      const r = await fetch(`${ORIGIN}/api/extension/applied`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId: id }), signal: AbortSignal.timeout(15000) }).catch(() => null);
+      if (!r || r.status === 401 || r.status === 429 || r.status >= 500) left.push(id);
+    }
+    await chrome.storage.local.set({ unsent: left });
+    return !!jobId && !left.includes(String(jobId));
+  }
+
+  globalThis.JOBZETA = { ORIGIN, toStored, sync, applied, startDate, gaps };
 })();

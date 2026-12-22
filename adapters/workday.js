@@ -1583,7 +1583,7 @@
     const DAYS7 = 7 * 864e5;
     let misses = {};
     try {
-      ({ skillMisses: misses = {} } = await chrome.storage.local.get("skillMisses"));
+      ({ skillMisses: misses = {} } = await chrome.storage.session.get("skillMisses"));
     } catch {}
     const known = misses[tenant] || {};
     const skipped = skills.filter((alts) => Date.now() - (known[norm(alts[0])]?.at || 0) < DAYS7);
@@ -1690,7 +1690,7 @@
       for (const k of Object.keys(mine)) if (now - (mine[k]?.at || 0) >= DAYS7) delete mine[k];
       for (const alts of definite) mine[norm(alts[0])] = { name: alts[0], at: now };
       try {
-        await chrome.storage.local.set({ skillMisses: { ...misses, [tenant]: mine } });
+        await chrome.storage.session.set({ skillMisses: { ...misses, [tenant]: mine } });
       } catch {}
       dbg(`skills: remembered as not in this site's list (${site}, 7 days): ${definite.map((a) => a[0]).join(", ")}`);
     }
@@ -1714,7 +1714,7 @@
   // ---------------------------------------------------------------- resume
 
   async function uploadResume() {
-    const { resumeFile } = await chrome.storage.local.get("resumeFile");
+    const { resumeFile } = await chrome.storage.session.get("resumeFile");
     if (!resumeFile?.dataUrl) return false;
     const inputs = [...document.querySelectorAll('input[type="file"]')];
     if (!inputs.length && !document.querySelector('[data-automation-id*="drop" i]')) return false; // no upload on this page
@@ -1893,7 +1893,7 @@
   // date. The field is found the way the fill finds it (fieldContainers + describe: the innermost field holding what you
   // touched), and a choice is read from the live field once the page has updated, the way the fill reads it. A checkbox
   // group (and a search prompt's chips) waits until your ticks settle (2 s after the last), so one save carries the
-  // final set, like the form portals (shared/form.js learnSoon). Before 1.2.2 a checkbox change returned silently: a
+  // final set, like the form portals (shared/form.js answeredSoon). Before 1.2.2 a checkbox change returned silently: a
   // business-group checkbox group answered by hand left no learn line at all.
   function fieldAt(el) {
     if (!el?.closest) return null;
@@ -1909,7 +1909,7 @@
     return currentValue(f);
   }
   const soon = new Map();
-  function learnSoon(f) {
+  function answeredSoon(f) {
     // Never while a fill runs, nor just after a stopped one: those are our own clicks (Chrome marks some as trusted).
     if (!f || AAF.filling || Date.now() < (AAF.noLearnUntil || 0)) return;
     clearTimeout(soon.get(f.c));
@@ -1918,8 +1918,7 @@
       if (AAF.filling) return;
       const live = f.c.isConnected ? describe(f.c) : f;
       const v = String(learnValue(live) || "").trim();
-      if (v) AAF.learn(live, v);
-      else AAF.dbg(`learn: nothing to learn (no answer shown): ${live.type} "${live.label.slice(0, 80)}"`);
+      if (v) AAF.answered(live);
     }, f.type === "checkgroup" || f.type === "multi" ? 2000 : 250));
   }
   function watchUserAnswers() {
@@ -1939,16 +1938,16 @@
         const opt = t.closest('[role="option"], [data-automation-id="promptOption"], [data-automation-id="menuItem"]');
         if (f?.type === "multi") {
           // A chip removed (its delete charm) or an option picked inside the field; else you're opening / typing.
-          if (t.closest('[data-automation-id="selectedItem"]') || (opt && !t.closest('[data-automation-id="selectedItem"]'))) return learnSoon(f);
+          if (t.closest('[data-automation-id="selectedItem"]') || (opt && !t.closest('[data-automation-id="selectedItem"]'))) return answeredSoon(f);
           openField = f;
           return;
         }
-        if (f?.type === "checkgroup" && t.closest('label, input[type="checkbox"], [role="checkbox"]')) return learnSoon(f);
-        if (f?.type === "dropdown" && opt) return learnSoon(f); // a listbox rendered inside the field
+        if (f?.type === "checkgroup" && t.closest('label, input[type="checkbox"], [role="checkbox"]')) return answeredSoon(f);
+        if (f?.type === "dropdown" && opt) return answeredSoon(f); // a listbox rendered inside the field
         if (opt && !f && openField) {
           const of = openField;
           if (of.type === "dropdown") openField = null; // a dropdown closes on its pick; a search prompt stays open
-          learnSoon(of);
+          answeredSoon(of);
         }
       },
       true
@@ -1963,14 +1962,13 @@
         if (f.type === "checkbox") {
           // A single checkbox (consent, "I agree", an opt-in): never learned, only its outline taken away.
           if (f.c.dataset.wdaf) unmark(f.c);
-          if (!AAF.filling && Date.now() >= (AAF.noLearnUntil || 0)) AAF.dbg(`learn: skipped (a single checkbox: consent / opt-in, never learned): ${f.label.slice(0, 80)}`);
           return;
         }
-        if (f.type === "checkgroup" || f.type === "radio" || f.type === "date") return learnSoon(f);
+        if (f.type === "checkgroup" || f.type === "radio" || f.type === "date") return answeredSoon(f);
         // A search prompt's box holds your search text, not the answer: the chips are learned when you pick (above).
         if (f.type === "multi" || f.type === "dropdown") return;
         const v = t.value;
-        if (v) AAF.learn(f, v.trim());
+        if (v) AAF.answered(f);
       },
       true
     );

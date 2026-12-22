@@ -140,7 +140,7 @@ setTimeout(async () => {
   if (typeof AAF !== "undefined" && AAF.alive) {
     chrome.runtime.id = undefined;
     chrome.storage.local.get = () => { throw new Error("Extension context invalidated."); };
-    dead = await AAF.learn({ nl: "a long enough question label", label: "A long enough question label", type: "text", c: document.body }, "x").then(() => "quiet", (e) => "threw: " + e.message);
+    dead = await Promise.resolve().then(() => AAF.answered({ nl: "a long enough question label", label: "A long enough question label", type: "text", c: document.body }, "x")).then(() => "quiet", (e) => "threw: " + e.message);
   } else dead = "n/a (no AAF.alive in this tree)";
   document.getElementById("out").textContent = "@@BEGIN\n" + [
     "STATS " + JSON.stringify(stats), "TOAST " + JSON.stringify((document.getElementById("aaf-done-toast")?.shadowRoot?.querySelector(".box")?.innerText || "").replace(/\n/g, " | ")),

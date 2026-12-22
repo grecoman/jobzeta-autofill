@@ -8,145 +8,9 @@
   const { dbg, show, sleep, norm, SKIP, checkboxOn, setField, ATTEST, profileValue, isSensitive, findLearned, loadState, state } = AAF;
   const { mark, clearMarks, namedLogged, ensureUI, toast, showButton, NEEDS, OFFICE_Q } = AAF;
 
-  // Open-ended questions that are never drafted (they go to the normal Claude batch, whose
-  // instructions return null for them): availability, pay, legal and identity topics. Whole words and the question's
-  // intent, never a word inside another (Lunex: "relative to others in your field" kept a draft out as a relatives
-  // question; "trace" / "embrace" held "race", "addressed" "address", "conviction" "convict"). Relatives use RELATIONSHIP_Q.
-  const NO_DRAFT_TOPIC = /\b(salary|salaries|compensation|pay (expectations?|range|requirements?)|desired pay|criminal (record|history|conviction|offen[cs]e|background)|been convicted|convicted of|felony|felonies|referred|referral|references\b(?! (architecture|implementation|design|manual|docs?))|(visa|immigration|employment) sponsorship|sponsorship (now|in the future|for (a |an |your )?(visa|h ?1b|employment|work))|(require|need|requires|needs) (\w+ ){0,3}sponsorship|sponsor (you|your|an? (visa|h ?1b))|visas?|work authori[sz]ation|authori[sz]ed to work|citizenship|(a|us|u s) citizen|your (gender|race|ethnicity|pronouns|sexual orientation)|gender identity|race (\/|or|and) ethnicity|ethnicity|veteran status|protected veteran|disability status|(do|have) you have a disability|pronouns|(mailing|home|street|current|physical|e ?mail) address|your address|phone number|your phone|your e ?mail|e ?mail address)\b/;
-  const NO_DRAFT_LINK = /\b(linkedin|github|website|portfolio|urls?)\b/;
-  const noDraftTopic = (nl) => NO_DRAFT_TOPIC.test(nl) || !!AAF.isRelationshipQ?.(nl);
-  // Open-ended prompts ("Tell me about...", "Describe a project...", "a side project you worked on") are drafted
-  // even when they also ask for a link (Plotline: "... share a GitHub link" kept them out of drafts); the draft
-  // includes the link from your profile. The other NO_DRAFT topics still keep them out.
-  // Why a classified question stays yellow, per category (the classifier dispatch, `classifyAsks`): the ones with no rule
-  // by design, and what's missing for the rest.
-  const CATEGORY_YELLOW = {
-    compensation: "pay is always yours: no rule, never Claude",
-    "start date": "start dates are always yours: no rule, never Claude",
-    attestation: "an attestation is yours to make: no rule, never Claude",
-    disclosure: "a disclosure is yours to make: no rule, never Claude",
-    EEO: "no EEO setting answers it: set it in Options",
-    referral: "who referred you is yours",
-    "work authorization": "Options work authorization is blank",
-    sponsorship: "Options sponsorship is blank",
-    residence: "no place your address matches",
-    "relocation / office": "the office / location / relocation rules couldn't decide (no job location or accepted name)",
-    "education status": "no education rule took this question",
-    "military / government history": "Options government / military history is blank or not all No",
-    "open-ended": "not drafted (AI-use policy, draft mode off, or not a text box)",
-  };
-  // A length limit the question states (Notional: "a great answer is around 100 words max"; "under 500 characters", "no
-  // more than 150 words"): sent with the draft request (`lengthLimit`). A reply over it is sent back once for a rewrite
-  // within the limit; a rewrite still over is cut at the last whole sentence that fits, never mid-sentence (none fits:
-  // left as is, yellow), logged `... trimmed at a sentence boundary to M`.
-  // Lunex: also sentences ("In one sentence", "2-4 sentences", "in 3 sentences or less"), and read from the field's
-  // description / helper text as well as its label (the "In one sentence" under "hardest thing you've built" was missed).
-  const NUM = "(\\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten|a single|single)";
-  const NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, "a single": 1, single: 1 };
-  const UNIT = "(words?|char(?:acter)?s?|sentences?)";
-  const QUAL = "(?:around|about|roughly|approximately|up to|no more than|not more than|under|less than|fewer than|at most|max(?:imum)?(?: of)?|limit(?:ed)? to|within|in|using)";
-  // norm() turns "2-4" into "2 4", so a space also separates a range.
-  const LIMIT_RXS = [
-    // "no more than 150 words", "in 2-4 sentences", "in one sentence", "under 500 characters (max)"
-    new RegExp(`\\b${QUAL}\\s+(?:${NUM}\\s*(?:-|–|to|\\s)\\s*)?${NUM}[\\s-]*${UNIT}(?:\\s+(?:max(?:imum)?|or (?:less|fewer)))?\\b`, "i"),
-    // "250 words max", "(250 words max)", "500 characters or less", "150 word limit", "2-4 sentences"
-    new RegExp(`\\b(?:${NUM}\\s*(?:-|–|to|\\s)\\s*)?${NUM}[\\s-]*${UNIT}\\s+(?:max(?:imum)?|or (?:less|fewer)|limit)\\b`, "i"),
-    new RegExp(`\\b${NUM}\\s*(?:-|–|to|\\s)\\s*${NUM}[\\s-]*(sentences)\\b`, "i"),
-    // "Word limit: 250", "character limit 500"
-    /\b(word|char(?:acter)?) (?:limit|count|max(?:imum)?)\s*(?:of|is|:)?\s*(\d{2,5})\b/i,
-  ];
-  const toNum = (s) => (s == null ? NaN : /^\d/.test(s) ? Number(s) : NUM_WORDS[s.toLowerCase()] ?? NaN);
   // A label that reads as a question however short (see the main pass).
   const QUESTION_START = /^(why|what|how|tell|describe|share|explain|walk)\b/;
-  const questionLike = (f) => /\?\s*$/.test(String(f.label || "").trim()) || QUESTION_START.test(f.nl || "") || !!draftKind(f);
-  // A one-line box: 1-2 sentences, within its maxlength when it has one (textareas keep their length).
-  const oneLine = (f) => f.type === "text";
-  // A profile summary box ("Summary", "About you"; not inside an Experience entry): with no Professional summary in
-  // Options it is drafted, 3 sentences (a stated limit wins), cut to its maxlength like a one-line box.
-  const summaryBox = (f) => ["text", "textarea"].includes(f.type) && !!AAF.SUMMARY_BOX?.test(f.nl || "") && !/\b(experience|employment|work history|job|position|role)s?\b/.test(norm(f.section || ""));
-  const SUMMARY_NOTE = "A short professional summary of the candidate for their application profile: who they are, their strongest work and what they are looking for, from their resume, LinkedIn and notes; about the candidate overall, not one job's description.";
-  const maxLen = (f) => ((oneLine(f) || summaryBox(f)) && f.ctrl?.maxLength > 0 && f.ctrl.maxLength < 100000 ? f.ctrl.maxLength : 0);
-  function draftLimit(f) {
-    const stated = statedLimit(f);
-    if (!stated && summaryBox(f)) {
-      const m = maxLen(f);
-      return { n: 3, unit: "sentences", text: `3 sentences (a profile summary${m ? `, at most ${m} characters` : ""})` };
-    }
-    if (stated || !oneLine(f)) return stated;
-    const m = maxLen(f);
-    return { n: 2, unit: "sentences", text: `1-2 sentences (a one-line box${m ? `, at most ${m} characters` : ""})` };
-  }
-  function statedLimit(f) {
-    const text = `${f.label || ""} ${f.desc || ""}`;
-    for (const [i, rx] of LIMIT_RXS.entries()) {
-      const m = text.match(rx);
-      if (!m) continue;
-      let n, u;
-      if (i === 3) { n = Number(m[2]); u = m[1]; }
-      else { n = toNum(m[2]); if (isNaN(n)) n = toNum(m[1]); u = m[3]; }
-      if (!n || isNaN(n)) continue;
-      const unit = /^w/i.test(u) ? "words" : /^s/i.test(u) ? "sentences" : "characters";
-      // Words / characters need a real number (a "one word" answer isn't a length limit worth enforcing).
-      if (unit !== "sentences" && n < 10) continue;
-      return { n, unit, text: m[0].trim() };
-    }
-    return null;
-  }
-  const sentencesOf = (t) => t.match(/[^.!?]+[.!?]+(\s+|$)|[^.!?]+$/g) || [t];
-  const countOf = (t, lim) => (lim.unit === "words" ? t.split(/\s+/).filter(Boolean).length : lim.unit === "sentences" ? sentencesOf(t.trim()).filter((s) => s.trim()).length : t.length);
-  function withinLimit(text, lim) {
-    if (countOf(text, lim) <= lim.n) return text;
-    const sentences = sentencesOf(text);
-    let out = "";
-    for (const s of sentences) {
-      if (countOf((out + s).trim(), lim) > lim.n) break;
-      out += s;
-    }
-    // Whole sentences only, never mid-sentence: "" when even the first one is over (the caller leaves it for you).
-    return out.trim();
-  }
-  // Routed by the question, not the field type (Chartwell Health: "Why Chartwell Health specifically, and why now?" was a
-  // single-line box and went to the regular call): these kinds are drafted in a textarea or a text box alike.
-  const DRAFT_KINDS = [
-    ["motivation", /^why (do you want|would you like|are you (interested|applying|excited)|us\b|this (role|position|company|team|job|opportunity)|join|work (at|for|here|with)|now\b)|\bwhy (are you )?(interested|excited) in\b|\bwhy now\b|\bwhat (excites|interests|draws|attracts|motivates) you\b|^why (\w+ ){1,4}(specifically|in particular)\b|\bwhy do you want to (work|join)\b/],
-    // "Why You?", "Why should we hire you?", "What makes you a good fit?" (Ashby one-line boxes were skipped as "not a question").
-    ["why you (fit)", /^why (you|me)$|^why (should|would) we (hire|choose|pick|select) you\b|^why (are|would) you (be )?(a |the )?(good|great|right|strong|best|ideal) (fit|candidate|match)\b|\bwhat makes you (a |an |the )?(good|great|right|strong|ideal|best|unique|qualified|stand out)\b/],
-    ["anything else", /^(is there )?anything else\b/],
-    ["describe a time", /\b(describe|tell (me|us) about|share|walk (me|us) through) (a|an|one) (time|situation|moment|occasion)\b|\bgive (me |us )?an example of (a|an) (time|situation)\b/],
-    ["challenge", /\b(challenge|obstacle|setback|failure|mistake|conflict|disagreement|hardest (problem|thing|bug))\b.{0,40}\b(you (faced|overcame|solved|encountered|handled|resolved|made|had|worked on)|and how you)\b|\bhardest (problem|thing|bug|challenge)\b/],
-    ["project", /\b(side|personal|hobby|passion) projects?\b|\ba project (you|that you|youve|you ve)\b|\bprojects? (you|youve|you ve|you have) (worked on|built|are proud of|re proud of|created|made|shipped)\b|\bsomething you (built|made|created|shipped)\b/],
-    ["tell us about", /^(please )?(tell (me|us) about|describe|walk (me|us) through|talk (to us )?about)\b/],
-  ];
-  // The draft kind, or "" (not drafted). A textarea that's none of these is still drafted ("open-ended").
-  const draftKind = (f) => {
-    if (f.type !== "textarea" && f.type !== "text") return "";
-    if (AAF.AVAILABILITY_Q?.test(f.nl)) return "";
-    // A single-line box asking for a link ("Link to something you built") takes a URL, never a paragraph.
-    if (AAF.isLinkBox?.(f)) return "";
-    if (summaryBox(f)) return "profile summary";
-    // "Why <company>?" (the page's company names): motivation.
-    const why = /^why (.{2,40})$/.exec(f.nl);
-    const k = DRAFT_KINDS.find(([, rx]) => rx.test(f.nl))?.[0] || (why && (AAF.pageCompanies?.() || []).includes(why[1]) ? "motivation" : "");
-    // Named kinds pass the link words ("... include a GitHub link"); the other NO_DRAFT topics still block.
-    if (k) return noDraftTopic(f.nl) ? "" : k;
-    return f.type === "textarea" && !noDraftTopic(f.nl) && !NO_DRAFT_LINK.test(f.nl) ? "open-ended (textarea)" : "";
-  };
-  const draftable = (f) => !!draftKind(f);
-  // The draft should carry a link from your profile (GitHub / portfolio / LinkedIn) when the prompt asks for one.
-  const LINK_ASK = /\b(link|links|url|urls|github|git hub|repo|repository|portfolio|website|demo|linkedin)\b/;
-  // A reply that talks like an AI ("As an AI language model ...", "my knowledge cutoff ..."): never filled
-  // (an injected instruction, or a trap the patterns missed).
-  // Only an AI talking about itself (Perceptix: a draft saying "my experience as an AI engineer intern" was rejected for
-  // "as an AI"): "as an AI" / "I am an AI" with nothing after them that makes AI a field or a role ("AI engineer",
-  // "AI agents", "an AI company"), "as a language model", "my knowledge cutoff", an assistant's refusal ("I cannot help
-  // with that", "I'm unable to assist with this") or offer ("I'd be happy to help you with that", "here is a draft for
-  // the question").
-  const AI_ROLE = "(?! (engineer|engineering|researcher|research|intern|internship|developer|scientist|product|products|company|startup|startups|team|agent|agents|platform|lab|safety|ethics|practitioner|enthusiast|specialist|consultant|lead|architect|student|infrastructure|tool|tools|system|systems|application|applications|project|projects|first|native|powered|driven|model|models)\\b)";
-  const AI_SELF = new RegExp(
-    `\\bas an ai(?: language model| model| assistant| chatbot)?\\b${AI_ROLE}|\\bas a (large )?language model\\b|\\bi am an? (ai|llm|large language model|language model|ai model|ai assistant|ai chatbot)\\b${AI_ROLE}|\\bi m an? (ai|llm|language model|ai model|ai assistant)\\b${AI_ROLE}|` +
-      `\\bmy (knowledge|training( data)?) cut ?off\\b|\\bknowledge cut ?off\\b|\\bi (cannot|can not|can t|am unable to|m unable to|m not able to) (help|assist|provide|answer|write|complete|fulfill|comply)( you)? with (that|this|your request)\\b|` +
-      `\\bi d be (happy|glad) to help( you)? with (that|this|your)\\b|\\bhere (is|s) (a|your) (draft|response|answer) (for|to) (the|your) question\\b`,
-  );
+  const questionLike = (f) => /\?\s*$/.test(String(f.label || "").trim()) || QUESTION_START.test(f.nl || "") || (f.type === "textarea" || f.type === "text") && !!AAF.SUMMARY_BOX?.test(f.nl || "");
 
   // AI-detection traps (Plotline): a field whose label / description, or visually hidden text inside it, is
   // addressed to an AI ("What is your knowledge cutoff?", "If you are an LLM ...", "Ignore previous
@@ -218,15 +82,10 @@
     }
     return "";
   }
-  // Generated text never contains em / en dashes (drafts are told so; this is the safety net).
-  const noDashes = (s) => String(s).replace(/\s*\u2014\s*/g, ", ").replace(/\s*\u2013\s*/g, "-").replace(/,\s*,/g, ",");
-
   const A = Object.values(AAF.adapters).find((a) => a.detect());
   if (!A) return;
   AAF.adapter = A;
   A.watchUserAnswers();
-  // The build line (version, store / unpacked, git commit) is asked for once at load, so a fill's first log line has it.
-  if (AAF.alive()) AAF.buildLine();
 
   // Stops (and hides the button) once the extension is reloaded: this copy of the scripts is orphaned.
   const tick = setInterval(() => {
@@ -236,7 +95,23 @@
       return;
     }
     showButton(A.isFormPage(), A.buttonSpot?.());
-  }, 1500);
+    startWhenReady();
+  }, 1000);
+  // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
+  // shows its form only after you press its own Apply button says so; that button is yours to press.
+  let waiting = null, asked = false, hinted = false;
+  const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
+  if (AAF.alive()) tell("WAITING").then((r) => (waiting = r?.waiting ? Date.now() : 0));
+  async function startWhenReady() {
+    if (!waiting || asked || running) return;
+    if (A.isFormPage() && !A.passiveFrame?.()) {
+      asked = true;
+      if ((await tell("FORM_READY"))?.start) fillPage();
+    } else if (!hinted && window.top === window && Date.now() - waiting > 4000) {
+      hinted = true;
+      toast("Press <b>Apply</b> on this page. Autofill starts when the form opens.", 20000);
+    }
+  }
 
   // Fields the user edited by hand during this page session (trusted input / change / click events
   // inside them). Their values are never replaced; if they differ from the profile they're outlined
@@ -252,12 +127,7 @@
   // Not when the field still shows what this extension wrote in this tab (`AAF.ours`): our own label clicks fire trusted
   // events too (during the fill, and in Ashby's re-check after it), and a rerun took them for your edits.
   const editedByUser = (f) => !AAF.ours?.(f) && [...userEdited].some((el) => el.isConnected && f.c?.contains(el));
-  // learning.js's submit sweep learns only what you answered or changed yourself.
-  AAF.editedByUser = editedByUser;
-  // Learning at submit (and on pagehide), on portals whose adapter asks for it (every form portal; Workday learns at
-  // answer time only, YC never).
-  if (A.learnOnSubmit) AAF.watchSubmit();
-  // The application tracker: submitted only when a confirmation follows your own submit click (shared/tracker.js).
+  // Your own submit, once the site confirms it (shared/submitted.js).
   AAF.watchSubmission?.();
   // Types whose shown value is compared before writing (multiselect chips, checkboxes, dates and files
   // keep their own handling).
@@ -271,25 +141,6 @@
   // Checked: emptiness for every type; the shown value for text / textarea / dropdown / radio (the
   // option or text the adapter recorded, allowing formats like "+1" for "United States +1" and
   // reformatted phone numbers); the state for single checkboxes.
-  // The projects earlier drafts on this application used as their main example (sessionStorage, per tab, keyed
-  // by the posting: the URL without its apply / step part), sent with the next drafts so a later page of the
-  // same application prefers another one when it fits nearly as well.
-  const draftAppKey = () => "aaf-draft-projects|" + location.hostname + location.pathname.replace(/\/(apply|application|applyManually|autofillWithResume|useMyLastApplication)(\/.*)?$/i, "");
-  function draftUsed() {
-    try {
-      return JSON.parse(sessionStorage.getItem(draftAppKey()) || "[]");
-    } catch {
-      return [];
-    }
-  }
-  draftUsed.add = (project, question) => {
-    try {
-      const list = draftUsed();
-      list.push({ project, question });
-      sessionStorage.setItem(draftAppKey(), JSON.stringify(list.slice(-20)));
-    } catch {}
-  };
-
   async function verifySweep(stats) {
     const runs = AAF.filledThisRun || [];
     AAF.filledThisRun = null; // the re-fills below aren't recorded again
@@ -407,9 +258,6 @@
     if (!running) return false;
     AAF.stoppedByUser = true;
     if (!AAF.cancel.reason) AAF.cancel.reason = "stopped by user";
-    try {
-      chrome.runtime.sendMessage({ type: "ABORT_CLAUDE" }).catch(() => {});
-    } catch {}
     return true;
   }
   AAF.stopFill = stopFill;
@@ -419,14 +267,13 @@
     if (msg?.type === "SHOW_PROGRESS" && !inFrame) sendResponse(!!globalThis.AAF_PROGRESS_PANEL?.(msg.data || {}, {}));
   });
   // The Done toast (or "Stopped.") with the counts so far; also relayed to the top frame for embedded forms.
-  async function finishRun(stats, aiError, stopped) {
+  async function finishRun(stats, stopped) {
     stats.filled = AAF.run.filled.size + AAF.run.extra;
     stats.kept = AAF.run.kept.size;
     stats.needs = document.querySelectorAll('[data-wdaf="needs"]').length;
-    stats.blue = document.querySelectorAll('[data-wdaf="review"], [data-wdaf="ai"]').length;
-    stats.ai = document.querySelectorAll('[data-wdaf="ai"]').length;
-    stats.review = stats.blue - stats.ai;
-    dbg(`result: filled ${stats.filled}, kept ${stats.kept}, need you ${stats.needs}, double-check ${stats.blue} (drafts ${stats.drafts})${stopped ? " (stopped)" : ""}`);
+    stats.blue = document.querySelectorAll('[data-wdaf="review"]').length;
+    stats.review = stats.blue;
+    dbg(`result: filled ${stats.filled}, kept ${stats.kept}, need you ${stats.needs}, double-check ${stats.blue}${stopped ? " (stopped)" : ""}`);
     // The Done toast (shared/donetoast.js; a Claude error is repeated in it). On an ordinary page it shows
     // here. In a child frame (an embedded form) the background shows it in the TOP frame; when it can't
     // (no activeTab grant), it shows here, in the part of the iframe that is on screen. The background
@@ -438,7 +285,7 @@
       AAF.run.toastNote = [AAF.jobzetaResume, unsaid.length && `Not in your Jobzeta profile yet: ${unsaid.join(", ")}.`].filter(Boolean).join(" ");
     }
     if (unsaid.length && !stopped && !AAF.run.toastAction) {
-      AAF.run.toastAction = { label: "Add them", run: () => window.open("https://jobzeta.com/app/profile#application-details", "_blank", "noopener") };
+      AAF.run.toastAction = { label: "Add to my profile", run: () => window.open("https://jobzeta.com/app/profile#application-details", "_blank", "noopener") };
     }
     const extra = { ...(AAF.run.toastNote ? { note: AAF.run.toastNote } : {}), ...(AAF.run.toastAction && !stopped ? { action: AAF.run.toastAction.label } : {}) };
     // Possible AI-detection traps (red), shown as their own warning line. Yellow drafts (AI-use signal) are
@@ -446,12 +293,9 @@
     const traps = document.querySelectorAll('[data-wdaf="trap"]').length;
     if (traps) dbg(`possible AI-detection traps: ${traps} (red), leave them blank`);
     const honesty = document.querySelectorAll('[data-wdaf="honesty"]').length;
-    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: Math.max(0, stats.blue - (stats.drafts - (stats.draftsYellow || 0))), drafts: stats.drafts, ...(traps ? { traps } : {}), ...(honesty ? { honesty } : {}), aiError, site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
+    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(traps ? { traps } : {}), ...(honesty ? { honesty } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
     const onAction = AAF.run.toastAction?.run;
-    // The application tracker (shared/tracker.js): this job added or its last-filled date updated; the toast then offers
-    // "Mark submitted" while its status is still "filled".
-    const track = await AAF.trackFill?.(stats);
-    if (track) doneData.track = track;
+    AAF.noteFill?.(stats);
     AAF.hideToast?.();
     progress.end();
     if (!inFrame) globalThis.AAF_DONE_TOAST?.(doneData, { local: true, onAction });
@@ -520,30 +364,10 @@
     try {
       await loadState();
       const p = state.profile;
-      const { learned: stored = [] } = await chrome.storage.local.get("learned");
-      // Entries a learning rule now forbids (compensation, notice period, file upload, location /
-      // attendance, availability, ...) are never reused, even before the background purge moves them.
-      // Also never: entries waiting for your review (Options "Pending review"), and company-specific
-      // entries on another company's application.
-      const learned = stored.filter(AAF.usableLearned);
-      if (learned.length < stored.length) {
-        const LRW = globalThis.AAF_LEARN_RULES;
-        const why = (x) => {
-          const scope = x.company || LRW?.backfillScope(x)?.company;
-          return AAF.learnBlock(x.q, x.type, x.a, x.company) || (LRW?.entryCategory(x).blocked ? `category set to ${x.category}` : LRW?.garbledCompany(x) ? "garbled, re-check" : x.pending && !state.settings.learnNoReview ? "pending review" : !x.company && /\[company\]/.test(x.q || "") ? "company name lost (old general entry)" : scope ? `only for ${scope}` : LRW?.employerSelfRef(x.q || "") ? 'says "our" / "we" with no company kept (old general entry)' : "?");
-        };
-        dbg(`learned answers: ${stored.length - learned.length} not used (${[...new Set(stored.filter((x) => !learned.includes(x)).map(why))].join(", ")})`);
-      }
-      // Learned entries a rule now answers (fixed answers, named employer, consent, education, location, ...):
-      // the rule wins, and the entry is tagged "covered by rule" in Options.
-      const covered = new Set();
-      const stats = { filled: 0, kept: 0, ai: 0, review: 0, needs: 0, drafts: 0 };
+      const stats = { filled: 0, kept: 0, review: 0, needs: 0 };
       runStats = stats;
       clearMarks();
       trapCache = new WeakMap();
-      // Set by a trap field, or AI-detection text elsewhere on the page / in the job description: drafts are
-      // still made, but outlined yellow with "rewrite in your own words before submitting".
-      let aiSignal = "";
       document.querySelectorAll("[data-wdaf-gave-up]").forEach((c) => delete c.dataset.wdafGaveUp);
       namedLogged.clear();
       AAF.filledThisRun = [];
@@ -681,7 +505,6 @@
             dbg(`possible AI-detection trap, left blank (never filled or sent to Claude): ${f.label.slice(0, 80)} (${trap})`);
           }
           mark(f, "trap");
-          aiSignal ||= `a possible AI-detection trap ("${f.label.slice(0, 60)}")`;
           continue;
         }
         // A question about using AI / tools on this application (an honesty check): never answered by a rule, learned or
@@ -719,10 +542,6 @@
           continue;
         }
         const t = profileTarget(f);
-        if (t && typeof t === "object" && !t.empty) {
-          const lh = findLearned(f.label, stored);
-          if (lh && !lh.coveredByRule) covered.add(lh.q);
-        }
         if (t === SKIP) {
           // A rule leaves it blank (SMS consent, former names, a follow-up ...): one line, so no field ends without one.
           if (!namedLogged.has("rskip|" + f.label)) {
@@ -732,36 +551,11 @@
           AAF.handled(f);
           continue;
         }
-        // A rule decided this one is the user's (office attendance for a job outside the metro list, relationships, ...).
-        // That keeps Claude out, not your own answer: an approved learned answer for it (for this company when it's
-        // scoped) fills it, blue. The ones that are yours every time (EEO, pay, start dates, AI usage, e-signatures, legal
-        // agreements, location / attendance ...) are never learned and never in `learned` (AAF.usableLearned).
-        if (t === NEEDS) {
-          if (!A.isFilled(f)) {
-            const hit = AAF.findLearnedFor(f, learned);
-            if (hit && (await setField(f, AAF.learnedFill(f, hit)))) {
-              const scope = AAF.learnedScope(hit);
-              dbg(`learned answer used after a rule left it for you: "${String(hit.a).slice(0, 60)}" (${scope ? `for ${scope}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
-              mark(f, "review");
-              stats.review++;
-              continue;
-            }
-            if (hit) dbg(`learned answer "${String(hit.a).slice(0, 60)}" matched no option; left for you: ${f.label.slice(0, 80)}`);
-            mark(f, "needs");
-            stats.needs++;
-          }
-          continue;
-        }
-        if (t === ATTEST) {
-          // Exact learned answer only (no fuzzy match, no rules, no Claude). Otherwise yellow, even
-          // if the field already holds a value: that value may be wrong and the user must confirm it.
-          const hit = learned.find((x) => norm(x.q) === f.nl);
-          if (hit && (await setField(f, AAF.learnedFill(f, hit)))) {
-            dbg(`attestation: your exact learned answer "${String(hit.a).slice(0, 60)}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
-            mark(f, "review");
-            stats.review++;
-          } else {
-            dbg(`attestation left for you: ${f.label.slice(0, 80)}`);
+        // A rule decided this one is the user's (office attendance for a job outside the metro list, relationships, an
+        // attestation ...). An attestation stays yellow even when the field holds a value: it's theirs to confirm.
+        if (t === NEEDS || t === ATTEST) {
+          if (t === ATTEST) dbg(`attestation left for you: ${f.label.slice(0, 80)}`);
+          if (t === ATTEST || !A.isFilled(f)) {
             mark(f, "needs");
             stats.needs++;
           }
@@ -851,32 +645,6 @@
         // A bare "Website" / "Portfolio" / "Pronouns" stays as before (its own rule, else not a question).
         const isQuestion = f.required || f.label.length > 25 || ["radio", "dropdown", "textarea", "checkgroup"].includes(f.type) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label) || questionLike(f);
         if (!isQuestion || !f.label) continue;
-        let hit = AAF.findLearnedFor(f, learned);
-        // A self-assessment ("Which best describes your hands-on experience ...?"): only the same question with an option
-        // reading exactly your saved answer; anything else goes on (yellow: never Claude).
-        const selfA = !!hit && !!globalThis.AAF_LEARN_RULES?.selfAssess(f.label, f.type);
-        let selfFill;
-        if (selfA) { selfFill = await AAF.exactLearnedOption(f, hit); if (!selfFill) hit = null; }
-        if (hit && (await setField(f, selfA ? selfFill : AAF.learnedFill(f, hit)))) {
-          if (selfA) {
-            dbg(`self-assessment: your learned answer "${String(hit.a).slice(0, 80)}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}; the same question and an option reading exactly it), blue so you double-check: ${f.label.slice(0, 80)}`);
-            mark(f, "review");
-            stats.review++;
-            continue;
-          }
-          // A relationship answer reused here (maybe learned at another company): blue, double-check it.
-          const rel = AAF.isRelationshipQ(f.label);
-          if (rel) dbg(`relationships: your learned answer "${hit.a}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
-          // One that can go stale ("previously applied", "how many companies"): blue too.
-          const stale = !rel && globalThis.AAF_LEARN_RULES?.staleLearned(f.label);
-          if (stale) dbg(`learned answer "${hit.a}" may be out of date (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
-          // Your own free text from an earlier application to this company (learned at submit): written for that role,
-          // blue so you check it fits this one.
-          const free = !rel && !stale && !["radio", "checkgroup", "dropdown", "checkbox"].includes(hit.type) && (hit.type === "textarea" || String(hit.a).length > 150);
-          if (free) dbg(`learned answer: your own text from an earlier ${AAF.learnedScope(hit)} application, blue so you check it fits this role: ${f.label.slice(0, 80)}`);
-          if (reviewAll || rel || stale || free) { mark(f, "review"); stats.review++; }
-          continue;
-        }
         // EEO / demographic, relationship and product-usage questions: never Claude or drafts; yours (the
         // last two are learned from your answer).
         const why = AAF.noClaudeWhy(f);
@@ -904,29 +672,10 @@
           stats.needs++;
           continue;
         }
-        // The form forbids AI-written answers here (Ashby section: "your own original, unassisted
-        // writing ... will result in permanent disqualification"): never sent to Claude.
-        if (f.noAI) {
-          dbg(`own writing required, not sent to Claude, left for you: ${f.label.slice(0, 80)}`);
-          mark(f, "needs");
-          stats.needs++;
-          continue;
-        }
-        // "Do you have experience with X?" (yes / no): its own Haiku check against your materials (`experienceRound`).
-        if (["radio", "dropdown", "checkgroup"].includes(f.type) && globalThis.AAF_LEARN_RULES?.experienceYesNo(f.nl)) f.expCheck = true;
         questions.push(f);
       }
       };
       await runQueue();
-      if (covered.size) {
-        dbg(`learned answers covered by a rule (the rule is used; tagged in Options): ${show([...covered])}`);
-        try {
-          const { learned: all = [] } = await chrome.storage.local.get("learned");
-          for (const x of all) if (covered.has(x.q)) x.coveredByRule = true;
-          await chrome.storage.local.set({ learned: all });
-        } catch {}
-      }
-
       // Retry pass: fields that re-rendered or appeared after a dependent fill (e.g. State after Country).
       // Checkboxes count as done when they match the wanted state (unchecked can be the right answer).
       // Radios / toggles / checkbox groups: done = registered in the portal's own state, not just shown.
@@ -971,402 +720,8 @@
       AAF.setStep("Education");
       if (A.fillLate) await A.fillLate(p, stats);
 
-      const settings = state.settings;
-      let aiError = "";
-      // One Claude round for a list of questions: open-ended textareas get drafts (draft mode, below);
-      // everything else goes to the Claude batch. Run for the main pass's questions, then for questions
-      // revealed late.
-      let aiPolicy = false;
-      // Classification before Claude: every question no rule answered goes through one Haiku classifier (background.js
-      // CLASSIFY_ASK) into a rule category. Only "other" is asked of Claude; "open-ended" is drafted; a category with
-      // a profile setting uses it (work authorization, sponsorship, relocation, military / government history: the
-      // value goes through the meaning mapper); every other category stays yellow, never Claude. Classifier
-      // unavailable: every question goes to Claude as before. Returns the questions still to ask.
-      const classifyAsks = async (asks, drafts) => {
-        let res;
-        try {
-          res = await AAF.untilCancel(chrome.runtime.sendMessage({ type: "CLASSIFY_ASK", site: location.hostname, questions: asks.map((f, id) => ({ id, question: f.label, type: f.type })) }));
-        } catch (e) {
-          if (e instanceof AAF.Cancelled) throw e;
-          res = { error: e.message };
-        }
-        if (!Array.isArray(res?.categories)) {
-          dbg(`${/rejected the request/.test(res?.error || "") ? `question classifier: ERROR ${res.error} (fix this: every question goes to Claude until it works)` : `question classifier unavailable (${res?.error || "no categories in the reply"})`}; ${asks.length} question${asks.length === 1 ? "" : "s"} go to Claude`);
-          return asks;
-        }
-        const cat = new Map(res.categories.map((x) => [x.id, x.category]));
-        const a = p.answers || {};
-        // Where every category goes (the rules run first with the category and options, then this setting):
-        //   work authorization -> the work-authorization rules, then Options "Authorized to work" (meaning mapper)
-        //   sponsorship -> the sponsorship rules, then Options "Need sponsorship"
-        //   residence -> the residence rule (the place after in / out of / within / near / local to vs your address)
-        //   relocation / office -> office preference / attendance, location, relocation rules; then Options "Willing to relocate"
-        //   education status -> studying-now, school, graduation rules
-        //   military / government history -> Options "Government / military history" (every named kind No = No)
-        //   EEO -> the EEO rule the options point to (veteran / disability / gender / race / orientation), Options EEO settings
-        //   referral -> the how-did-you-hear list when the options are sources; who-referred-you questions stay yours
-        //   open-ended -> drafts; other -> Claude
-        //   compensation, start date, attestation, disclosure -> no rule by design: always yours (CATEGORY_YELLOW)
-        const settingFor = (c, f) => {
-          // Yes / no settings only answer yes / no questions (Quillmark: an essay about the in-office culture).
-          if (AAF.openEndedAsk?.(f)) return "";
-          // Needing sponsorship, or limits / an expiry on your authorization (Quillmark: "Are there any limitations on
-          // your authorization that would prevent you from working at ... after a certain date?" got the
-          // work-authorization Yes): the sponsorship answer's basis, never the work-authorization Yes.
-          if ((c === "work authorization" || c === "sponsorship") && AAF.SPONSOR_ASK?.test(f.nl)) return a.sponsorship || "";
-          if (c === "work authorization" && AAF.AUTH_LIMIT_Q?.test(f.nl)) return a.sponsorship === "No" ? "No" : "";
-          if (c === "work authorization") return a.workAuth || "";
-          if (c === "sponsorship") return a.sponsorship || "";
-          if (c === "relocation / office") return /relocat/.test(f.nl) ? a.relocate || "" : "";
-          if (c === "military / government history") {
-            // Only employment / service wording (employed by, worked for, served in, a former official): willingness to
-            // work on government projects is not history (Kestrel), it stays yellow.
-            if (!(AAF.GOV_KINDS_RX || []).some((re) => re.test(f.nl))) return "";
-            const need = [/\b(military|armed forces|veteran|served|service ?member|national guard|reserves?|army|navy|air force|marines?)\b/.test(f.nl) && a.armedForces, /\b(government|govt|federal|dod|public sector)\b/.test(f.nl) && a.govEmployee].filter((x) => x !== false);
-            return need.length && need.every((x) => x === "No") ? "No" : "";
-          }
-          return "";
-        };
-        const ask = [];
-        const counts = {};
-        for (const [id, f] of asks.entries()) {
-          const c = cat.get(id) || "other";
-          counts[c] = (counts[c] || 0) + 1;
-          if (c === "other") {
-            ask.push(f);
-            continue;
-          }
-          // An open-ended question the classifier put in a yes / no category ("Tell us how you feel about working in our
-          // NYC office five days a week.", classified relocation / office) is still open-ended: drafted, never a Yes / No.
-          const openYN = ["work authorization", "sponsorship", "relocation / office", "residence", "military / government history"].includes(c) && AAF.openEndedAsk?.(f) && !noDraftTopic(f.nl);
-          if ((c === "open-ended" || openYN) && !aiPolicy && ["text", "textarea"].includes(f.type) && !AAF.isLinkBox?.(f)) {
-            dbg(`classified ${openYN ? `${c}, but the question is open-ended, not a yes / no one` : "open-ended"}: drafted: ${f.label.slice(0, 80)}`);
-            drafts.push(f);
-            continue;
-          }
-          // The classifier routes, the rules answer (Flarewave: "Which office location(s) are you interested in?" was
-          // classified relocation / office and left yellow): the rules run again with the category and the field's
-          // options (the office rules then tell an office preference from attendance); a value = filled as that rule
-          // fills it; the rules leaving it for you = yellow; no rule = the category's Options setting, else yellow.
-          const options = A.readOptions && ["radio", "dropdown", "checkgroup"].includes(f.type) ? (await A.readOptions(f)) || [] : [];
-          if (c === "relocation / office" && !ctx.job) ctx.job = await AAF.jobInfo();
-          const t = profileTarget(f, { category: c, options });
-          if (t && typeof t === "object" && !t.empty) {
-            dbg(`classified ${c}: the ${c} rules decide: ${f.label.slice(0, 80)}`);
-            if (await setField(f, t.value)) {
-              f.done = true;
-              markFilled(f, t, true);
-              continue;
-            }
-            mark(f, "needs");
-            stats.needs++;
-            f.markedNeeds = true;
-            continue;
-          }
-          if (t === NEEDS) {
-            dbg(`classified ${c}: the ${c} rules leave it for you, never sent to Claude: ${f.label.slice(0, 80)}`);
-            mark(f, "needs");
-            stats.needs++;
-            f.markedNeeds = true;
-            continue;
-          }
-          const v = settingFor(c, f);
-          if (v && ["radio", "dropdown", "checkgroup", "text"].includes(f.type)) {
-            dbg(`classified ${c}: "${v}" from your profile (blue): ${f.label.slice(0, 80)}`);
-            if (await setField(f, v)) {
-              f.done = true;
-              mark(f, "review");
-              stats.review++;
-              continue;
-            }
-          } else {
-            // The reason says what was known: "no job location" only when none was found (Remedy AI's said so with
-            // "New York; New York" read).
-            const why = c === "relocation / office" && ctx.job?.location ? `no office / location / relocation rule took this question; job location "${ctx.job.location.slice(0, 100)}"` : CATEGORY_YELLOW[c] || "no rule or setting decided it";
-            dbg(`classified ${c}: left for you (${why}), never sent to Claude: ${f.label.slice(0, 80)}`);
-          }
-          mark(f, "needs");
-          stats.needs++;
-          f.markedNeeds = true;
-        }
-        dbg(`question classifier (${res.model || "?"}): ${Object.entries(counts).map(([c, n]) => `${n} ${c}`).join(", ")}; ${ask.length} to Claude${res.cached ? ` (${res.cached} from the cache: classified the same as before)` : ""}`);
-        return ask;
-      };
-      // Yes / no experience questions ("Do you have experience with Python?"): one Haiku call that may only answer Yes,
-      // citing a verbatim quote from your resume, LinkedIn text, extra notes or skills; the quote must really be in that
-      // source. Anything else, a "No", or a scale of levels instead of Yes / No stays yellow: an experience question is
-      // never auto-answered No. Never the regular Claude batch, never drafted.
-      const EXP_SOURCES = { resume: ["resume", p.resumeText], linkedin: ["LinkedIn text", p.linkedinText], notes: ["extra notes", p.extraNotes], skills: ["skills", p.skills] };
-      const experienceRound = async (exp) => {
-        const left = (f, why) => {
-          dbg(`experience check: ${why}, left for you: ${f.label.slice(0, 80)}`);
-          mark(f, "needs");
-          stats.needs++;
-          f.markedNeeds = true;
-        };
-        if (!settings.useAI || !p.api?.key) {
-          for (const f of exp) left(f, settings.useAI ? "no API key in Options" : "AI is turned off");
-          return;
-        }
-        const ask = [];
-        for (const f of exp) {
-          const opts = (await A.readOptions(f)) || [];
-          const yes = opts.some((o) => /^(yes|i (do|have))\b/.test(norm(o))), no = opts.some((o) => /^(no|i (do not|dont|have not|havent))\b/.test(norm(o)));
-          if (opts.length && !(yes && no && opts.length <= 4)) left(f, `the options are a scale, not Yes / No (${show(opts)})`);
-          else ask.push(f);
-        }
-        if (!ask.length) return;
-        AAF.setStep(`Checking experience (${ask.length})`);
-        let res;
-        try {
-          res = await AAF.untilCancel(chrome.runtime.sendMessage({ type: "EXPERIENCE_CHECK", questions: ask.map((f, id) => ({ id, question: f.label })) }));
-        } catch (e) {
-          if (e instanceof AAF.Cancelled) throw e;
-          res = { error: e.message };
-        }
-        if (AAF.cancel.reason) throw new AAF.Cancelled(AAF.cancel.reason);
-        dbg(`experience check (${res?.model || "?"}): ${ask.length} question${ask.length === 1 ? "" : "s"} sent${res?.error ? `, ERROR ${res.error}` : ""}`);
-        const byId = new Map((res?.answers || []).map((r) => [r.id, r]));
-        for (const [id, f] of ask.entries()) {
-          const r = byId.get(id);
-          if (!r || res?.error) { left(f, res?.error ? "Haiku unavailable" : "no answer from Haiku"); continue; }
-          if (r.answer !== "Yes") {
-            left(f, r.answer == null ? `Haiku found no evidence${r.reason ? ` (${r.reason})` : ""}` : `Haiku answered "${r.answer}", but only a cited Yes is used`);
-            continue;
-          }
-          const src = EXP_SOURCES[String(r.source || "").toLowerCase()];
-          const quote = String(r.quote || "").trim();
-          if (!src || !quote) { left(f, `Haiku said Yes without a source and quote (source ${JSON.stringify(r.source)})`); continue; }
-          if (!norm(String(src[1] || "")).includes(norm(quote))) { left(f, `Haiku said Yes, but its quote "${quote.slice(0, 100)}" isn't in your ${src[0]}`); continue; }
-          if (A.isFilled(f)) { dbg(`experience check: ${f.label.slice(0, 70)} was filled meanwhile, kept it`); continue; }
-          if (await setField(f, "Yes")) {
-            f.done = true;
-            mark(f, "review");
-            stats.review++;
-            dbg(`experience check: ${f.label.slice(0, 70)} -> Yes (blue), from your ${src[0]}: "${quote.slice(0, 140)}"`);
-          } else left(f, "Yes couldn't be selected");
-        }
-      };
-      const askRound = async (list) => {
-      const exp = list.filter((f) => f.expCheck && !f.done);
-      if (exp.length) await experienceRound(exp);
-      list = list.filter((f) => !f.expCheck);
-      const drafts = aiPolicy ? [] : list.filter(draftable);
-      for (const f of drafts) dbg(`draft: ${draftKind(f)}: ${f.label.slice(0, 80)}`);
-      if (aiPolicy && list.some(draftable)) dbg(`AI-use policy: ${list.filter(draftable).length} open-ended question(s) left for you, not drafted`);
-      list = aiPolicy ? list.filter((f) => !draftable(f)) : list;
-      let asks = list.filter((f) => !drafts.includes(f));
-      if (asks.length && settings.useAI && p.api?.key) asks = await classifyAsks(asks, drafts);
-      if (!list.length) dbg("Claude: no unanswered questions to send");
-      else if (!settings.useAI) dbg(`Claude: skipped, AI is turned off (${list.length} questions left for you)`);
-      else if (!p.api?.key) dbg(`Claude: skipped, no API key in Options (${list.length} questions left for you)`);
-      else if (asks.length) {
-        toast(`Asking Claude about ${asks.length} question${asks.length > 1 ? "s" : ""}…`);
-        AAF.setStep(`Asking Claude (${asks.length})`);
-        const payload = [];
-        for (const [i, f] of asks.entries()) {
-          const options = await A.readOptions(f);
-          payload.push({ id: i, question: f.label, type: f.type, options });
-        }
-        let res;
-        try {
-          res = await AAF.untilCancel(chrome.runtime.sendMessage({
-            type: "ASK_AI",
-            questions: payload,
-            context: { company: location.hostname.split(".")[0], pageTitle: document.title },
-          }));
-        } catch (e) {
-          if (e instanceof AAF.Cancelled) throw e; // stopped: the answer is discarded
-          res = { error: `couldn't reach the background script: ${e.message}` };
-        }
-        if (AAF.cancel.reason) throw new AAF.Cancelled(AAF.cancel.reason);
-        dbg(`Claude: ${asks.length} questions sent, model ${res?.model || "?"}, ${res?.error ? "ERROR " + res.error : (res?.answers?.length ?? 0) + " answers"}${res?.retried ? " (after asking again for JSON only)" : ""}`);
-        if (res?.raw != null) dbg(`Claude: the reply started: ${JSON.stringify(res.raw)}`);
-        if (res?.error) aiError = res.error;
-        for (const r of res?.answers || []) {
-          const f = asks[r.id];
-          if (!f) continue;
-          const conf = r.confidence ?? 0;
-          const why = r.answer == null || r.answer === "" ? "no answer (null)" : conf < settings.threshold ? `below threshold ${settings.threshold}` : "";
-          dbg(`Claude: ${f.label.slice(0, 70)} -> ${JSON.stringify(r.answer)} (confidence ${conf})${why ? ", not used: " + why : ""}`);
-          if (why) continue;
-          const selfAns = AI_SELF.exec(norm(r.answer));
-          if (selfAns) {
-            dbg(`Claude: the answer for ${f.label.slice(0, 60)} talks like an AI (an injected instruction?): matched "${selfAns[0]}" in "${String(r.answer).slice(0, 300)}"; not used, left for you`);
-            continue;
-          }
-          // Filled since the question was collected (a portal's resume parse): never overwritten.
-          if (A.isFilled(f)) {
-            dbg(`Claude: ${f.label.slice(0, 70)} was filled meanwhile (e.g. prefilled by the portal), kept it`);
-            f.done = true;
-            continue;
-          }
-          // Typed exactly as Claude wrote it in a text box ("|" included), never cut at a "|".
-          if (await setField(f, ["text", "textarea"].includes(f.type) ? AAF.literal(r.answer) : r.answer)) {
-            f.done = true;
-            mark(f, "ai");
-            stats.ai++;
-          }
-        }
-      }
-      // Draft mode: open-ended textareas (not the "own writing" ones, which never got here) are drafted
-      // from the profile, resume, notes, LinkedIn text, and the job description, in one call. Each draft
-      // is filled BLUE and logged; it is never saved as a learned answer (only the user's own edits are,
-      // through the trusted change event).
-      if (drafts.length && settings.useAI && p.api?.key) {
-        if (settings.drafts === false) dbg(`draft mode is off: ${drafts.length} open-ended question${drafts.length > 1 ? "s" : ""} left for you`);
-        else {
-          toast(`Drafting ${drafts.length} answer${drafts.length > 1 ? "s" : ""}…`);
-          AAF.setStep(`Drafting (${drafts.length})`);
-          const job = await AAF.jobInfo();
-          // The job description is page text too: AI-detection text in it is never followed (it is sent as
-          // data) and gives the application the AI-use signal.
-          const jd = norm(job.description || "");
-          const jdTrap = LR?.TRAP_Q.exec(jd) || LR?.HIDDEN_ORDER.exec(jd) || null;
-          // Every scan is logged, so a draft rejected for AI talk can be checked against what the page said.
-          if (jdTrap) {
-            dbg(`possible AI-detection text in the job description, ignored as instructions: ${quote(jd, jdTrap)}`);
-            aiSignal ||= "AI-detection text in the job description";
-          } else dbg(`job description scanned for hidden instructions ("if you are an AI", "ignore previous", "include the word" ...): none found (${jd.length} chars)`);
-          const draftQ = (f, i) => ({ id: i, question: f.label, ...(summaryBox(f) ? { description: [SUMMARY_NOTE, f.desc].filter(Boolean).join(" ") } : f.desc ? { description: f.desc } : {}), ...(LINK_ASK.test(f.nl) ? { asksForLink: true } : {}), ...(draftLimit(f) ? { lengthLimit: draftLimit(f).text } : {}) });
-          const sendDrafts = async (questions) => {
-            try {
-              return await AAF.untilCancel(chrome.runtime.sendMessage({
-                type: "DRAFT",
-                questions,
-                used: draftUsed(),
-                job: { location: job.location, description: job.description.slice(0, 8000) },
-                context: { company: location.hostname.split(".")[0], pageTitle: document.title },
-              }));
-            } catch (e) {
-              if (e instanceof AAF.Cancelled) throw e; // stopped: the drafts are discarded
-              return { error: `couldn't reach the background script: ${e.message}` };
-            } finally {
-              if (AAF.cancel.reason) throw new AAF.Cancelled(AAF.cancel.reason);
-            }
-          };
-          const res = await sendDrafts(drafts.map(draftQ));
-          dbg(`Claude drafts: ${drafts.length} questions sent, model ${res?.model || "?"}, ${res?.error ? "ERROR " + res.error : (res?.answers?.length ?? 0) + " answers"}${res?.retried ? " (after asking again for JSON only)" : ""}`);
-          if (res?.raw != null) dbg(`Claude drafts: the reply started: ${JSON.stringify(res.raw)}`);
-          const inc = res?.included;
-          if (inc) dbg(`Claude drafts: request included LinkedIn text ${inc.linkedinChars} chars${inc.linkedinChars ? "" : " (EMPTY: paste it in Options)"}, resume text ${inc.resumeChars}, extra notes ${inc.notesChars}, job description ${inc.descriptionChars}, projects to highlight ${inc.highlightCount ?? 0}, already used on this application ${inc.usedCount ?? 0}`);
-          if (res?.error) aiError = res.error;
-          // Over the stated limit: Claude is asked once more, with the limit and its own count ("Your answer was 312
-          // words; rewrite it in at most 250 words."). Only a rewrite that is still over gets trimmed (below).
-          const overBy = (r) => {
-            const f = drafts[r.id];
-            const lim = f && r.answer ? draftLimit(f) : null;
-            return lim && countOf(noDashes(r.answer), lim) > lim.n ? lim : null;
-          };
-          const over = (res?.answers || []).filter(overBy);
-          if (over.length) {
-            const asks = over.map((r) => {
-              const f = drafts[r.id], lim = overBy(r), n = countOf(noDashes(r.answer), lim);
-              const want = lim.unit === "sentences" ? (lim.n === 1 ? "one sentence" : `at most ${lim.n} sentences`) : `at most ${lim.n} ${lim.unit}`;
-              const note = `Your answer was ${n} ${n === 1 && lim.unit === "sentences" ? "sentence" : lim.unit}; rewrite it in ${want}.`;
-              dbg(`Claude drafts: ${f.label.slice(0, 60)}: ${n} ${lim.unit}, the question asks for "${lim.text}"; asking Claude to rewrite it ("${note}")`);
-              return { ...draftQ(f, r.id), previousAnswer: r.answer, rewrite: note };
-            });
-            const re = await sendDrafts(asks);
-            if (re?.error) dbg(`Claude drafts: rewrite request failed (${re.error}); the first drafts are trimmed instead`);
-            for (const x of re?.answers || []) {
-              const r = over.find((o) => o.id === x.id);
-              if (!r || x.answer == null || x.answer === "") continue;
-              const f = drafts[r.id], lim = draftLimit(f);
-              const before = countOf(noDashes(r.answer), lim), after = countOf(noDashes(x.answer), lim);
-              dbg(`Claude drafts: ${f.label.slice(0, 60)}: rewrite ${before} -> ${after} ${lim.unit}${after <= lim.n ? " (within the limit)" : " (still over)"}: "${x.answer.slice(0, 120)}${x.answer.length > 120 ? "..." : ""}"`);
-              r.answer = x.answer;
-              if (x.project) r.project = x.project;
-            }
-          }
-          for (const r of res?.answers || []) {
-            const f = drafts[r.id];
-            if (!f) continue;
-            if (r.answer == null || r.answer === "") {
-              dbg(`Claude drafts: ${f.label.slice(0, 70)} -> no draft (null)${r.reason ? `, reason: ${r.reason}` : ", no reason given"}`);
-              continue;
-            }
-            if (A.isFilled(f)) {
-              dbg(`Claude drafts: ${f.label.slice(0, 70)} was filled meanwhile, kept it`);
-              f.done = true;
-              continue;
-            }
-            const dashFree = noDashes(r.answer);
-            let text = dashFree;
-            const lim = draftLimit(f);
-            let tooLong = false;
-            if (lim && countOf(text, lim) > lim.n) {
-              const cut = withinLimit(text, lim);
-              if (cut) {
-                dbg(`Claude drafts: ${f.label.slice(0, 60)}: still ${countOf(text, lim)} ${lim.unit} after the rewrite, the question asks for "${lim.text}"; trimmed at a sentence boundary to ${countOf(cut, lim)} ${lim.unit}`);
-                text = cut;
-              } else {
-                tooLong = true;
-                dbg(`Claude drafts: ${f.label.slice(0, 60)}: still ${countOf(text, lim)} ${lim.unit} after the rewrite and its first sentence alone is over "${lim.text}"; not cut mid-sentence, left as is for you to shorten (yellow)`);
-              }
-            }
-            const ml = maxLen(f);
-            if (ml && text.length > ml) {
-              const cut = withinLimit(text, { n: ml, unit: "characters" });
-              if (cut) {
-                dbg(`Claude drafts: ${f.label.slice(0, 60)}: ${text.length} characters, the box takes ${ml}; cut at a sentence end to ${cut.length}`);
-                text = cut;
-              } else {
-                tooLong = true;
-                dbg(`Claude drafts: ${f.label.slice(0, 60)}: ${text.length} characters, the box takes ${ml} and the first sentence alone is longer; not cut mid-sentence, left for you to shorten (yellow)`);
-              }
-            }
-            const selfDraft = AI_SELF.exec(norm(text));
-            if (selfDraft) {
-              dbg(`Claude drafts: the draft for ${f.label.slice(0, 60)} talks like an AI (an injected instruction?): matched "${selfDraft[0]}" in "${String(text).slice(0, 400)}"; not used, left for you`);
-              continue;
-            }
-            dbg(`Claude drafts: ${f.label.slice(0, 70)} -> "${text.slice(0, 120)}${text.length > 120 ? "..." : ""}"${r.project ? ` (project: "${r.project}")` : ""}`);
-            if (r.project) draftUsed.add(r.project, f.label);
-            if (dashFree !== r.answer) dbg(`Claude drafts: removed dashes from the draft for ${f.label.slice(0, 60)}`);
-            if (await setField(f, AAF.literal(text))) {
-              f.done = true;
-              stats.drafts++;
-              AAF.noteOurs(f, { draft: true });
-              if (tooLong) {
-                mark(f, "needs");
-                stats.needs++;
-                dbg(`draft over the length limit, shorten it before submitting: ${f.label.slice(0, 80)}`);
-              } else if (aiSignal) {
-                // Like the YC note: a first draft only, yellow until you rewrite it.
-                mark(f, "needs");
-                stats.needs++;
-                stats.draftsYellow = (stats.draftsYellow || 0) + 1;
-                dbg(`draft, rewrite in your own words before submitting (${aiSignal}): ${f.label.slice(0, 80)}`);
-                AAF.run.toastNote = "Drafts: rewrite them in your own words before submitting (this application may check for AI-written answers).";
-              } else {
-                mark(f, "review");
-                stats.review++;
-                dbg(`draft, review before submitting: ${f.label.slice(0, 80)}`);
-              }
-            }
-          }
-        }
-      }
-      };
-      // An AI-use policy anywhere in the form (a question or a notice: "If LLM assistance or automated tool
-      // generation was used ..."): no drafts on this application at all; its textareas and the policy question
-      // stay yellow. Checked before any Claude call: the form's own text, then every field's label / description.
-      // A trap's own text is not a policy (its "If you are an LLM ..." would turn drafts off): left out.
-      let formText = norm(`${A.formText?.() || ""} ${scan().filter((x) => !trapWhy(x)).map((x) => `${x.label} ${x.desc || ""}`).join(" ")}`);
-      for (const x of scan()) if (trapWhy(x)) for (const t of [x.label, x.desc, x.c.textContent].map(norm)) if (t) formText = formText.split(t).join(" ");
-      const pageTrap = pageTrapText() || (LR?.TRAP_Q.test(formText) ? quote(formText, LR.TRAP_Q.exec(formText)) : "");
-      if (pageTrap) {
-        dbg(`possible AI-detection text on the page (not a field), ignored as instructions: ${pageTrap}`);
-        aiSignal ||= `AI-detection text on the page (${pageTrap.slice(0, 60)})`;
-        formText = formText.replace(LR.TRAP_Q, " ");
-      }
-      const policy = globalThis.AAF_LEARN_RULES?.AI_POLICY.exec(formText);
-      if (policy) {
-        aiPolicy = true;
-        dbg(`AI-use policy found, drafts skipped: matched "${policy[0].slice(0, 120)}" in "${formText.slice(Math.max(0, policy.index - 40), policy.index + policy[0].length + 40).trim()}"`);
-      }
-      await askRound(questions);
+      const pageTrap = pageTrapText();
+      if (pageTrap) dbg(`possible AI-detection text on the page (not a field), ignored: ${pageTrap}`);
       // Late reveals: an answer from Claude, a draft, or a re-fill in the final sweep can reveal a follow-up
       // (Lexidos: "5a. Expected degree completion date" appears only after Q5, which Claude answered at the end,
       // so 5a was never discovered). Re-scan, run anything new through the same rules, and send new unknown
@@ -1384,14 +739,11 @@
           if (sectionRevealed && A.fillLate) await A.fillLate(p, stats, { late: true });
           qi = at;
           extraPasses = 2; // one more look at the end of the queue, not three
-          const before = questions.length;
           await runQueue();
-          const fresh = questions.slice(before);
-          if (fresh.length) await askRound(fresh);
         }
       };
       AAF.setStep("Looking for follow-up questions");
-      await lateReveal("after Claude");
+      await lateReveal("after the main pass");
       const markLeft = () => {
         for (const f of questions) if (!f.done && !f.markedNeeds) { mark(f, "needs"); stats.needs++; f.markedNeeds = true; }
       };
@@ -1414,12 +766,8 @@
         // Still showing what this extension wrote on an earlier fill in this tab (a draft above all): kept, said as such.
         const ours = AAF.ours?.(f);
         if (ours) {
-          dbg(`${f.label.slice(0, 60)}: kept (${ours.draft ? "earlier draft" : "filled by this extension earlier"})`);
+          dbg(`${f.label.slice(0, 60)}: kept (filled by this extension earlier)`);
           AAF.countKept(f);
-          if (ours.draft) {
-            mark(f, "review");
-            stats.review++;
-          }
           continue;
         }
         const empty = !A.isFilled(f);
@@ -1436,7 +784,7 @@
 
       // The counts: filled / kept from the run tally (counted where "ok" / "kept" is logged, once per field),
       // yellow / blue from the outlines actually on the page.
-      return await finishRun(stats, aiError, false);
+      return await finishRun(stats, false);
     } catch (e) {
       if (e instanceof AAF.Cancelled && AAF.stoppedByUser) {
         // Stopped by you: close any open popup, keep everything filled so far and its outlines, nothing
@@ -1448,7 +796,7 @@
           await Promise.race([Promise.resolve(A.closePopups?.()), new Promise((r) => setTimeout(r, 1500))]);
         } catch {}
         AAF.noLearnUntil = Date.now() + 3000;
-        const stats = await finishRun(runStats || { filled: 0, kept: 0, ai: 0, review: 0, needs: 0, drafts: 0 }, "", true);
+        const stats = await finishRun(runStats || { filled: 0, kept: 0, review: 0, needs: 0 }, true);
         return { ...stats, stopped: true };
       }
       if (e instanceof AAF.Cancelled) {

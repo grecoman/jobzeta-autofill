@@ -87,23 +87,7 @@
     if (!checked.length || !opts.length) return [];
     const { picks, unmapped } = mapLocal(opts, checked, synonyms);
     dbg(`${what}: your areas ${show(checked)}; options ${show(opts)} -> ${picks.length ? show(picks) : "none by the synonym map"}${unmapped.length ? `; not in the map: ${show(unmapped)}` : ""}`);
-    if (!unmapped.length) return picks;
-    let res;
-    try {
-      res = await AAF.untilCancel(chrome.runtime.sendMessage({ type: "MAP_PREFS", question: f.label, options: unmapped, prefs: checked }));
-    } catch (e) {
-      if (e instanceof AAF.Cancelled) throw e;
-      res = { error: e.message };
-    }
-    if (res?.error) {
-      dbg(`${what}: Claude mapping unavailable (${res.error}); the synonym map's picks only`);
-      return picks;
-    }
-    // Only options that were sent, only for areas the candidate checked.
-    const extra = (res?.picks || []).filter((x) => unmapped.includes(x.option) && checked.includes(x.area));
-    dbg(`${what}: Claude (${res?.model || "?"}) mapped ${extra.length ? extra.map((x) => `"${x.option}" -> ${x.area}`).join(", ") : "none of them"}`);
-    const all = [...picks, ...extra.map((x) => x.option).filter((o) => !picks.includes(o))];
-    return all;
+    return picks;
   }
 
   // ---- Meaning -> option (all portals). A rule's answer is a meaning ("Yes", "No", "None", "N/A"), not an option
@@ -133,18 +117,7 @@
     const fits = (o) => !EVASIVE.test(norm(o)) && (m !== "yes" || !NEGATED.test(norm(o)));
     const syn = opts.find((o) => fits(o) && strong.test(norm(o))) || (weak && opts.find((o) => fits(o) && weak.test(norm(o))));
     if (syn) return { text: syn, why: "same meaning" };
-    let res;
-    try {
-      res = await AAF.untilCancel(chrome.runtime.sendMessage({ type: "MAP_MEANING", question: question || f.label, meaning: m, detail, options: opts }));
-    } catch (e) {
-      if (e instanceof AAF.Cancelled) throw e;
-      res = { error: e.message };
-    }
-    if (res?.error || !res?.option) {
-      if (res?.error) dbg(`${what || "meaning"}: Claude mapping unavailable (${res.error})`);
-      return null;
-    }
-    return opts.includes(res.option) ? { text: res.option, why: `Claude (${res.model || "?"}) chose it among the options` } : null;
+    return null;
   }
 
   Object.assign(AAF, { mapPreferences, mapMeaning, ROLE_AREAS, ROLE_SYNONYMS });

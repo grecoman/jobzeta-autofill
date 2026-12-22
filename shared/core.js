@@ -12,7 +12,8 @@
 
   // ---------------------------------------------------------------- utils
   // Logs every field attempt to the page console (filter by "[autofill]"). Set false to silence.
-  const DEBUG = true;
+  // Only in an unpacked copy: the log names fields and answers, so a released build never writes it.
+  const DEBUG = (() => { try { return !chrome.runtime.getManifest().update_url; } catch { return true; } })();
   const dbg = (...a) => DEBUG && console.log("[autofill]", ...a);
   // Readable values for log lines: the console collapses arrays/objects to "Array(3)" / "Object".
   // Ordered steps ({ steps: [[alts], ...] }) print as "steps: A > B | C".
@@ -357,28 +358,7 @@
     }
   };
 
-  // Which build is running: "Application Autofill 1.0.2 (unpacked, main 7c4217e)" or "... (store)", the first log
-  // line of every fill (main.js) and the popup's footer. The version and store / unpacked (the store sets update_url)
-  // come from the manifest here; the git branch and commit from background.js (BUILD_INFO, which reads .git/HEAD
-  // among the extension's own files when the unpacked folder is a clone). Asked once per page, at load, so the
-  // fill's first line doesn't wait for it; "" when there's no manifest (the test fixtures' chrome stub).
-  let buildLineP = null;
-  const buildLine = () =>
-    buildLineP ||
-    (buildLineP = (async () => {
-      let m = null;
-      try {
-        m = chrome.runtime?.getManifest?.();
-      } catch {}
-      if (!m?.version) return "";
-      const local = `Jobzeta Autofill ${m.version} (${m.update_url ? "store" : "unpacked"})`;
-      try {
-        const r = await chrome.runtime.sendMessage({ type: "BUILD_INFO" });
-        return r?.line || local;
-      } catch {
-        return local;
-      }
-    })());
+  const buildLine = async () => { try { return `Jobzeta Autofill ${chrome.runtime.getManifest().version}`; } catch { return ""; } };
 
   // A promise that also ends when the run is cancelled (an in-flight Claude request: its answer is discarded).
   function untilCancel(promise) {

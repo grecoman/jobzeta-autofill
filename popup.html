@@ -3,22 +3,27 @@
 <head>
 <meta charset="utf-8">
 <style>
-  body{font:14px/1.45 system-ui,sans-serif;width:270px;margin:0;padding:16px;color:#111827;background:#fff}
-  h1{font-size:15px;margin:0 0 4px} p{margin:0 0 12px;color:#4b5563}
-  button{width:100%;padding:10px;border:0;border-radius:8px;background:#111827;color:#fff;font:inherit;font-weight:600;cursor:pointer}
-  button:hover{background:#374151} button:focus-visible,a:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-  #status{margin-top:10px;min-height:20px} a{color:#1d4ed8} #action{display:block;margin-top:4px}
-  .key{margin-top:10px;font-size:12px;color:#4b5563} .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+  :root{color-scheme:light dark;--fg:#111827;--mut:#4b5563;--bg:#fff;--line:#e5e7eb;--btn:#111827;--on:#fff;--link:#1d4ed8;--tag:#dcfce7;--tagfg:#166534}
+  @media (prefers-color-scheme:dark){:root{--fg:#f3f4f6;--mut:#a1a8b3;--bg:#16181d;--line:#2d3139;--btn:#f3f4f6;--on:#111827;--link:#93b4ff;--tag:#143d24;--tagfg:#a7f3c1}}
+  body{font:14px/1.5 system-ui,sans-serif;width:290px;margin:0;padding:16px;color:var(--fg);background:var(--bg)}
+  header{display:flex;align-items:center;gap:8px;margin-bottom:6px} header img{width:22px;height:22px} h1{font-size:15px;margin:0}
+  .beta{font-size:11px;font-weight:650;padding:1px 7px;border-radius:999px;background:var(--tag);color:var(--tagfg)}
+  p{margin:0 0 14px;color:var(--mut)}
+  button{width:100%;min-height:42px;border:0;border-radius:10px;background:var(--btn);color:var(--on);font:inherit;font-weight:600;cursor:pointer}
+  button:hover{opacity:.9} :focus-visible{outline:2px solid #2563eb;outline-offset:2px} a{color:var(--link)}
+  #status:not(:empty){margin-top:10px} #action{display:inline-block;margin-top:4px;font-weight:600} #action[hidden]{display:none}
+  ul{list-style:none;margin:14px 0 0;padding:12px 0 0;border-top:1px solid var(--line);font-size:13px;color:var(--mut);display:grid;gap:4px} .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}
+  footer{display:flex;justify-content:space-between;margin-top:12px;font-size:13px}
 </style>
 </head>
 <body>
-  <h1>Jobzeta Autofill</h1>
-  <p>Fills this form with your Jobzeta details. You review it and submit.</p>
+  <header><img src="icons/icon48.png" alt=""><h1>Jobzeta Autofill</h1><span class="beta">Beta</span></header>
+  <p>Fills this application with your Jobzeta details. You check it and submit.</p>
   <button id="fill">Fill this page</button>
   <div id="status" role="status"></div>
   <a id="action" target="_blank" hidden></a>
-  <div class="key"><div><span class="dot" style="background:#3b82f6"></span>Filled, please double-check</div><div><span class="dot" style="background:#f59e0b"></span>Needs your answer</div></div>
-  <div class="key"><a href="https://jobzeta.com/app/profile" target="_blank">Edit my details</a></div>
+  <ul><li><span class="dot" style="background:#3b82f6"></span>Filled, worth a second look</li><li><span class="dot" style="background:#f59e0b"></span>Needs your answer</li></ul>
+  <footer><a href="https://jobzeta.com/app/profile#application-details" target="_blank">Edit my details</a><a href="https://jobzeta.com/privacy#autofill" target="_blank">Privacy</a><a href="mailto:help@jobzeta.com?subject=Autofill%20beta" target="_blank">Report a problem</a></footer>
   <script src="popup.js"></script>
 </body>
 </html>

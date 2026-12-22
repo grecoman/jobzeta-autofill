@@ -2440,7 +2440,7 @@
       return c.find((el) => !c.some((o) => o !== el && el.contains(o))) || null;
     }
     async function uploadResume() {
-      const { resumeFile } = await chrome.storage.local.get("resumeFile");
+      const { resumeFile } = await chrome.storage.session.get("resumeFile");
       if (!resumeFile?.dataUrl) return false;
       const fileInputs = () => [...document.querySelectorAll('input[type="file"]')].filter((i) => !cfg.skipFile?.(i));
       let inputs = fileInputs();
@@ -2557,7 +2557,7 @@
     // The cover letter written for this role (chrome.storage "coverFile"), in a file box whose own label says cover letter.
     // An empty box only, by the same direct set as the resume.
     async function uploadCover() {
-      const { coverFile } = await chrome.storage.local.get("coverFile");
+      const { coverFile } = await chrome.storage.session.get("coverFile");
       if (!coverFile?.dataUrl) return false;
       const asks = (i) => {
         const id = `${i.id} ${i.name} ${i.getAttribute("data-testid") || ""}`;
@@ -3073,7 +3073,7 @@
     // after your last click or change in the field, from the live field. A checkbox group waits until your ticks settle
     // (2 s after the last one), so one save carries the final set, not one save per tick.
     const soon = new Map();
-    function learnSoon(f) {
+    function answeredSoon(f) {
       // Never while a fill runs, nor just after a stopped one: those are our own clicks (Chrome marks some as trusted).
       if (AAF.filling || Date.now() < (AAF.noLearnUntil || 0)) return;
       clearTimeout(soon.get(f.c));
@@ -3082,8 +3082,7 @@
         const live = discover().find((x) => x.c === f.c || x.group.includes(f.group[0])) || f;
         const v = String(learnValue(live) || "").trim();
         if (AAF.filling) return;
-        if (v) AAF.learn(live, v);
-        else AAF.dbg(`learn: nothing to learn (no answer shown): ${live.type} "${live.label.slice(0, 80)}"`);
+        if (v) AAF.answered(live);
       }, f.type === "checkgroup" ? 2000 : 250));
     }
     // The field whose menu you opened last (Gem / Rippling / iCIMS widgets open their options in a portal at the end of
@@ -3104,9 +3103,9 @@
             if (f.c.dataset.wdaf) unmark(f.c);
             return;
           }
-          if (f.type === "radio" || f.type === "checkgroup") return learnSoon(f);
+          if (f.type === "radio" || f.type === "checkgroup") return answeredSoon(f);
           const v = t.tagName === "SELECT" ? t.selectedOptions[0]?.text : t.value;
-          if (v) AAF.learn(f, v.trim());
+          if (v) AAF.answered(f);
         },
         true
       );
@@ -3125,22 +3124,22 @@
             const f = fields.find((x) => x.kind === "toggle" && x.group.includes(btn));
             if (f) {
               userToggled.add(f.c); // the post-fill re-check leaves your answer alone
-              return learnSoon(f);
+              return answeredSoon(f);
             }
           }
           const opt = target.closest('[role="option"], [role="menuitem"], [class*="option"]');
           const f = fieldOf(target, fields);
           if (f && (f.kind === "react" || f.kind === "custom")) {
             if (!opt || !f.c.contains(opt)) menuField = f; // opening it
-            else return learnSoon(f); // an option inside the field
+            else return answeredSoon(f); // an option inside the field
             return;
           }
-          if (f && (f.type === "radio" || f.type === "checkgroup") && target.closest('[role="radio"], [role="checkbox"]')) return learnSoon(f);
+          if (f && (f.type === "radio" || f.type === "checkgroup") && target.closest('[role="radio"], [role="checkbox"]')) return answeredSoon(f);
           if (!opt || f) return;
           // An option outside every field: the menu of the dropdown you opened last (aria-controls when it says so).
           const menu = opt.closest('[role="listbox"], [role="menu"], menu, [class*="menu"]');
           const owner = fields.find((x) => (x.kind === "react" || x.kind === "custom") && menu?.id && x.ctrl.getAttribute?.("aria-controls") === menu.id) || menuField;
-          if (owner) learnSoon(owner);
+          if (owner) answeredSoon(owner);
         },
         true
       );
@@ -3193,7 +3192,6 @@
       learnValue,
       // Page-type hints. These portals are a single page; fixed answers are blue everywhere anyway.
       // learning.js: also learn your edited answers when you submit (or the page goes away), free text for this company.
-      learnOnSubmit: true,
       isFormPage: cfg.hasForm,
       isApplicationFlow: cfg.hasForm,
       isApplicationQuestionsPage: () => false,

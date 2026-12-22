@@ -126,7 +126,7 @@
         if (owner === f.ctrl && menu()) return menu();
         await closeAny();
         owner = f.ctrl;
-        const { profile } = await chrome.storage.local.get("profile");
+        const { profile } = await chrome.storage.session.get("profile");
         home = norm(profile?.phoneCountry || "").replace(/ of america$/, "");
         f.ctrl.focus?.();
         click(boxOf(f.ctrl) || f.ctrl);
@@ -168,7 +168,7 @@
     const phone = {
       match: (f) => f.ctrl.type === "tel" && /^\+\d{0,3}\s*$/.test(f.ctrl.value || ""),
       async prepare(f, value) {
-        const { profile } = await chrome.storage.local.get("profile");
+        const { profile } = await chrome.storage.session.get("profile");
         const v = String(value).trim();
         const digits = v.replace(/\D/g, "");
         const us = /united states|canada|^usa?$/i.test(profile?.phoneCountry || "");

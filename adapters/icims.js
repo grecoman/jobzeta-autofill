@@ -269,7 +269,7 @@
   // so its name can never tell whether it's yours). On the first fill of a job (keyed by the job id in the URL) it's
   // replaced with your resume from Options: "Replace Resume" (`button#<field>_Button`) when the upload buttons aren't
   // showing, your file on `<field>_File`, then the frame reloads and the reloaded fill checks that the hidden
-  // `<field>_FileName` changed. The replacement is remembered per job in chrome.storage.local (`icimsResumeReplaced`:
+  // `<field>_FileName` changed. The replacement is remembered per job in chrome.storage.session (`icimsResumeReplaced`:
   // { "<host>/<job id>": { sig, name, onFile, at } }), so later fills of that job keep it; a different resume in Options
   // (name, size, content hash) replaces it once more. Nothing leaves the browser.
   const REC = "icimsResumeReplaced";
@@ -301,7 +301,7 @@
   };
   const getRecs = async () => {
     try {
-      return (await chrome.storage.local.get(REC))[REC] || {};
+      return (await chrome.storage.session.get(REC))[REC] || {};
     } catch {
       return {};
     }
@@ -312,7 +312,7 @@
       all[key] = r;
       const ks = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
       for (const k of ks.slice(500)) delete all[k];
-      await chrome.storage.local.set({ [REC]: all });
+      await chrome.storage.session.set({ [REC]: all });
     } catch {}
   };
   const shownHidden = (el) => !el || el.classList.contains("iCIMS_NoDisplay") || !visible(el);

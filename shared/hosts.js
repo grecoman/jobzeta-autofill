@@ -1,0 +1,57 @@
+// Job addresses (no page access, no network; tests/hosts.test.js): what makes two pages the same posting, which address
+// opens its form, and whether a page is the site's own "thank you" page.
+(() => {
+  const parse = (raw) => { try { const u = new URL(raw); return /^https?:$/.test(u.protocol) ? u : null; } catch { return null; } };
+  // The part of a posting's address that names it, and the address of its form. Sites not listed open as they are.
+  const SITES = [
+    [/^jobs(\.eu)?\.lever\.co$/, /^\/[^/]+\/([0-9a-f-]{30,})/i, (m) => m[0] + "/apply"],
+    [/^apply\.workable\.com$/, /^\/(?:[^/]+\/)?j\/([0-9A-Z]+)/i, (m) => m[0] + "/apply/"],
+    [/^recruiting\.paylocity\.com$/, /^\/Recruiting\/Jobs\/(?:Details|Apply)\/(\d+)/i, (m) => `/Recruiting/Jobs/Apply/${m[1]}`],
+    [/^jobs\.ashbyhq\.com$/, /^\/[^/]+\/([0-9a-f-]{30,})/i, (m) => m[0] + "/application"],
+    [/^(jobs|careers)\.jobvite\.com$/, /^\/(?:[^/]+\/)+job\/([^/]+)/i, (m) => m[0] + "/apply"],
+    [/\.recruitee\.com$/, /^\/(?:[a-z]{2}\/)?o\/([^/]+)/i, (m) => m[0] + "/c/new"],
+    [/\.breezy\.hr$/, /^\/p\/([^/]+)/i, (m) => m[0] + "/apply"],
+    [/\.pinpointhq\.com$/, /^\/[a-z-]+\/postings\/([0-9a-f-]{30,})/i, (m) => m[0] + "/applications/new"],
+    [/^ats\.rippling\.com$/, /^\/(?:[a-z]{2}-[a-z]{2}\/)?[^/]+\/jobs\/([0-9a-f-]{30,})/i, (m) => m[0] + "/apply"],
+  ];
+  const find = (u) => { for (const [host, path, form] of SITES) { const m = host.test(u.hostname) && u.pathname.match(path); if (m) return { id: m[1].toLowerCase(), form: form(m) }; } return null; };
+  function formUrl(raw) {
+    const u = parse(raw), s = u && find(u);
+    if (!s) return raw;
+    u.pathname = s.form;
+    return u.href;
+  }
+  // The posting a page belongs to: the site's own job id, else the address without its apply step.
+  function jobKey(raw) {
+    const u = parse(raw);
+    if (!u) return "";
+    const greenhouse = /(^|\.)greenhouse\.io$/.test(u.hostname) ? u.pathname.match(/\/jobs\/(\d+)/)?.[1] || u.searchParams.get("token") : u.searchParams.get("gh_jid");
+    if (greenhouse) return `greenhouse/${greenhouse}`;
+    const s = find(u);
+    if (s) return `${u.hostname}/${s.id}`;
+    const icims = /\.icims\.com$/.test(u.hostname) && u.pathname.match(/\/jobs\/(\d+)/)?.[1];
+    if (icims) return `${u.hostname}/${icims}`;
+    return u.hostname + u.pathname.replace(/\/(apply|application|confirmation|thanks|thank-you)(\/.*)?$/i, "").replace(/\/+$/, "").toLowerCase();
+  }
+  const thanksPage = (raw) => { const u = parse(raw); return !!u && ((/lever\.co$/.test(u.hostname) && /\/thanks\/?$/.test(u.pathname)) || (/greenhouse\.io$/.test(u.hostname) && /\/confirmation\/?$/.test(u.pathname))); };
+
+  // A sentence saying the application went through. STRONG: a full statement anywhere on the page. SHORT: a status word
+  // that candidate home pages also show beside other jobs, so only in a heading or a message box. Never a condition or a
+  // failure ("Once your application is submitted ...", "could not be submitted").
+  const STRONG = /^(many )?(thanks|thank you)( so much| very much)? for (applying|submitting (your|an|the) application|your application|completing (your|the) application)\b|\b(your|the) (job )?application (has been|was|is|has now been|is now)? ?(successfully )?(submitted|received|sent|complete)\b|\byou( have| ve)? (just )?(successfully )?(submitted|completed|sent) (your|an|the) application\b|\bwe( have| ve)? (successfully )?(received|got) your (job )?application\b|\byou( have| ve)? successfully applied\b/;
+  const SHORT = /^(success )?(job )?application (has been |was |is )?(successfully )?(submitted|received|sent|complete)( successfully)?$/;
+  const NOT_YET = /\b(once|after|when|whenever|if|until|before|unless|not|cannot|can t|cant|couldn t|couldnt|wasn t|wasnt|hasn t|hasnt|error|failed|failure|already|as soon as)\b|\b(will|to|must|can|should|may) be (successfully )?(submitted|received|sent|complete)/;
+  const plain = (s) => String(s || "").toLowerCase().replace(/[’']/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  function confirmText(text, { short = false } = {}) {
+    for (const raw of String(text || "").split(/[.!?\n]+/)) {
+      const s = plain(raw);
+      if (!s || s.length > 300) continue;
+      const m = STRONG.exec(s);
+      // "Thank you for applying to Acme, we'll be in touch if ..." is a confirmation whatever follows it.
+      if (m && ((m.index === 0 && /^(many )?(thanks|thank you)/.test(s)) || !NOT_YET.test(s))) return raw.trim();
+      if (short && SHORT.test(s) && !NOT_YET.test(s)) return raw.trim();
+    }
+    return "";
+  }
+  globalThis.JZ_HOSTS = { formUrl, jobKey, thanksPage, confirmText };
+})();

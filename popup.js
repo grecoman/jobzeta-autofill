@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const status = (t) => ($("status").textContent = t);
-const ACTIONS = { signed_out: ["Sign in to Jobzeta", "https://jobzeta.com/login"], setup: ["Finish my details", "https://jobzeta.com/app/profile"] };
+const ACTIONS = { signed_out: ["Sign in to Jobzeta", "https://jobzeta.com/login"], setup: ["Finish my details", "https://jobzeta.com/app/profile#application-details"] };
 let running = false;
 const setRunning = (r) => { running = r; $("fill").textContent = r ? "Stop" : "Fill this page"; };
 const tabId = async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
@@ -21,5 +21,5 @@ $("fill").addEventListener("click", async () => {
     if (a) { $("action").textContent = a[0]; $("action").href = a[1]; $("action").hidden = false; }
     return status(res.error);
   }
-  status(res && "filled" in res ? `Filled ${res.filled}. ${res.needs} need${res.needs === 1 ? "s" : ""} your answer.` : "Filling the form on the page…");
+  status(res && "filled" in res ? `${res.filled + (res.kept || 0)} filled. ${res.needs ? `${res.needs} need${res.needs === 1 ? "s" : ""} your answer.` : "Check it, then submit."}` : "Filling the form on the page…");
 });
