@@ -90,17 +90,20 @@ async function listMoveOn(tabId, { ready = false, needs = false } = {}) {
   if (mine) await listNext();
 }
 // Every way a form can fail to fill: the page is told, the applicant too if they're looking elsewhere, and a list goes on.
-async function formStuck(tabId, state, title, message, error) {
+async function formStuck(tabId, state, title, message, more = {}) {
   const r = await tabRecord(tabId);
   if (!r) return;
-  await tellSite(r.jobId, state, error ? { error } : {});
+  await tellSite(r.jobId, state, more);
   await notifyTab(tabId, `${r.company || "An application form"}${title}`, message);
   await listMoveOn(tabId);
 }
+const formClosed = (tabId) => formStuck(tabId, "unsupported", ": this posting looks closed", "Their site no longer shows its application form.", { closed: true });
 chrome.alarms.onAlarm.addListener(async ({ name }) => {
   const tabId = +name.match(/^form:(\d+)$/)?.[1];
   const r = tabId && (await tabRecord(tabId));
   if (!r) return;
+  // Greenhouse sends a closed posting to the employer's own job list, where there's no form of theirs.
+  if (r.start && !r.seen && r.page.startsWith("greenhouse/")) return formClosed(tabId);
   if (r.start && !r.seen) return formStuck(tabId, "unsupported", ": this one is yours to fill in", "Autofill can't fill this site yet. Your resume and answers are on Jobzeta.");
   // A posting whose form is behind its own Apply button or a sign-in: the fill still starts once it opens.
   if (r.start) return formStuck(tabId, "needs_you", " needs you to open the form", "Press Apply or sign in on their page. Autofill starts when the form opens.");
@@ -161,8 +164,13 @@ const HANDLERS = {
   FILL_FAILED: (msg, s) => void (async () => {
     chrome.alarms.clear(`form:${s.tab.id}`);
     const rest = await withTabs((t, { list }) => (list?.tabId === s.tab.id && msg.code ? list.jobs.splice(0) : []));
-    await formStuck(s.tab.id, "unsupported", " isn't filled in yet", String(msg.error), String(msg.error));
+    await formStuck(s.tab.id, "unsupported", " isn't filled in yet", String(msg.error), { error: String(msg.error) });
     for (const j of rest) await tellSite(j.jobId, "unsupported", { error: String(msg.error) });
+  })(),
+  FORM_CLOSED: (msg, s) => void (async () => {
+    chrome.alarms.clear(`form:${s.tab.id}`);
+    await withTabs((t) => { if (t[s.tab.id]) t[s.tab.id].start = false; });
+    await formClosed(s.tab.id);
   })(),
   // The start of every fill: this applicant's details, and the resume for this job.
   JOBZETA_SYNC: (msg, s, send) => reply((async () => {

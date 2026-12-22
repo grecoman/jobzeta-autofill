@@ -53,5 +53,11 @@
     }
     return "";
   }
-  globalThis.JZ_HOSTS = { formUrl, jobKey, thanksPage, confirmText };
+  // A posting that was taken down, as its own site says it. Only ever asked of a page that shows no form.
+  const GONE = /\b(job|position|posting|role|opening|vacancy|requisition|page)\b[^.!?\n]{0,60}\b(is|has been|was|are)? ?(no longer (available|open|active|accepting applications|exists?)|(been )?(closed|filled|removed|taken down)|not found|can ?no?t be found|couldn t be found)\b|\b(couldn t|could not|can t|cannot) find (this|that|the|anything|your)\b[^.!?\n]{0,30}\b(job|position|posting|page|here)\b|\bno longer accepting applications\b|^not found\b|\b404 error\b/;
+  // "Applications are reviewed until the position is filled", "If this job is closed, ...": an open posting talking about later.
+  const LATER = /\b(until|if|when|whenever|once|after|before|unless|as soon as|in case|will be|may be)\b/;
+  const closedText = (text) => String(text || "").slice(0, 4000).split(/[.!?\n]+/).some((s) => GONE.test(plain(s)) && !LATER.test(plain(s)));
+  const closedUrl = (raw) => { const u = parse(raw); return !!u && /(^|\.)workable\.com$/.test(u.hostname) && u.searchParams.has("not_found"); };
+  globalThis.JZ_HOSTS = { formUrl, jobKey, thanksPage, confirmText, closedText, closedUrl };
 })();

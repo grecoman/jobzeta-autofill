@@ -19,7 +19,7 @@
     post({ type: "OPENED", id: m.id, ok: !!r?.ok, ...(r?.ok ? {} : { error: r?.error || "Reload this page and try again." }) });
   });
   chrome.runtime.onMessage.addListener((m) => {
-    if (m?.type === "SITE_STATUS") post({ type: "STATUS", jobId: m.jobId, state: m.state, ...(m.filled != null && { filled: m.filled }), ...(m.needs != null && { needs: m.needs }), ...(m.error && { error: m.error }) });
+    if (m?.type === "SITE_STATUS") post({ type: "STATUS", jobId: m.jobId, state: m.state, ...(m.filled != null && { filled: m.filled }), ...(m.needs != null && { needs: m.needs }), ...(m.error && { error: m.error }), ...(m.closed && { closed: true }) });
   });
   ready();
 })();

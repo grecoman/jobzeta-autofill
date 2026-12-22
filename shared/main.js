@@ -115,6 +115,13 @@
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
     } else if (!hinted && window.top === window && Date.now() - waiting > 4000) {
       hinted = true;
+      const H = globalThis.JZ_HOSTS;
+      if (H.closedUrl(location.href) || H.closedText(document.body?.innerText)) {
+        waiting = 0;
+        chrome.runtime.sendMessage({ type: "FORM_CLOSED" }).catch(() => {});
+        toast("This posting looks closed.", 20000);
+        return;
+      }
       toast("Press <b>Apply</b> on this page. Autofill starts when the form opens.", 20000);
     }
   }

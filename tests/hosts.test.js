@@ -18,3 +18,8 @@ test("only a sentence that says it went through", () => {
   assert.ok(H.confirmText("Application submitted", { short: true }));
   assert.ok(H.thanksPage(`https://jobs.lever.co/acme/${ID}/thanks`)); assert.equal(H.thanksPage(`https://jobs.lever.co/acme/${ID}/apply`), false);
 });
+test("a posting that was taken down, and not one that's open", () => {
+  for (const yes of ["Sorry, we couldn't find anything here", "This job is no longer available.", "The position you are looking for has been filled.", "Job not found", "Not found – 404 error", "This posting is no longer accepting applications", "The job posting you're looking for might have closed, or it has been removed."]) assert.ok(H.closedText(yes), yes);
+  for (const no of ["Apply for this job", "Applications are reviewed until the position is filled", "This posting will be removed when the role has been filled", "If this job is no longer available, see our other roles", "You will be closing sales and removing blockers", "We review every application for this role"]) assert.equal(H.closedText(no), false, no);
+  assert.ok(H.closedUrl("https://apply.workable.com/persado/?not_found=true")); assert.equal(H.closedUrl("https://apply.workable.com/persado/j/1/apply/"), false);
+});
