@@ -155,9 +155,6 @@
   // Never served in the armed forces, as option wordings (military status, and veteran status derived from
   // it): exact or whole-phrase steps, so "Not a veteran" never picks "I identify as a non-protected veteran".
   // Sherwood: "I have never served in the military".
-  // The acknowledging option of a notice ("I acknowledge", "Yes", "I have read ..."), never a declining one.
-  const ackOption = (texts) =>
-    (texts || []).find((t) => /^(yes\b|i (hereby )?(acknowledge|agree|accept|confirm|consent|understand|have (read|reviewed|received))|acknowledged?\b|agreed?\b|accept(ed)?\b|confirm(ed)?\b)/.test(norm(t)) && !/\b(not|dont|do not|decline|disagree|no)\b/.test(norm(t))) || null;
   // Hiring notices about work-eligibility paperwork (I-9, E-Verify, proof of the right to work).
   const HIRE_NOTICE = /\b(i 9|i9|e verify|everify|employment eligibility verification)\b|\b(proof|documentation|evidence|verification) of (your )?(legal )?(right|eligibility|authori[sz]ation) to (work|be employed)\b/;
   // A question about NEEDING sponsorship (Quillmark, Ashby: "Will you now or in the future require sponsorship for work
@@ -1455,8 +1452,19 @@
   // in the label, so "18 or older" keeps its 18), dropped before the rules run: Lexidos numbers its questions,
   // and rules anchored on "are you ..." missed them.
   const unnumbered = (f) => (/^\s*(q(uestion)?\s*)?\d{1,2}[a-z]?\s*[.):]\s+/i.test(f.label || "") ? norm(String(f.label).replace(/^\s*(q(uestion)?\s*)?\d{1,2}[a-z]?\s*[.):]\s+/i, "")) : f.nl);
+  // Agreeing, consenting, acknowledging and certifying are the applicant's own statements: whatever rule answered one, it's
+  // left for them. A checkbox's statement can be in its own text instead of the label.
+  const OWN_STATEMENT = /\b(i|we) (hereby |also |do |confirm (that )?i )?(have (read|reviewed|received)|consent|agree|acknowledge|accept|understand|certify|confirm|declare|attest|affirm)\b|\bhereby (confirm|certify|declare|agree|consent|acknowledge)\b/;
+  const ownStatement = (f) => ["checkbox", "radio", "dropdown", "checkgroup"].includes(f.type) && OWN_STATEMENT.test(norm(`${f.label} ${f.type === "checkbox" ? f.optionText || "" : ""}`));
   function profileValue(f, p, ctx = {}) {
     const r = profileValueRules(f, p, ctx);
+    if (r !== undefined && r !== SKIP && r !== NEEDS && r !== ATTEST && ownStatement(f)) {
+      if (!namedLogged.has("own|" + f.label)) {
+        namedLogged.add("own|" + f.label);
+        dbg(`your own statement (agree / consent / certify): left for you: ${f.label.slice(0, 80)}`);
+      }
+      return NEEDS;
+    }
     if (r === undefined || r === SKIP || r === NEEDS || r === ATTEST || !openEndedAsk(f)) return r;
     let v = r && typeof r === "object" && !Array.isArray(r) && "value" in r ? r.value : r;
     if (Array.isArray(v)) v = v[0];
@@ -1832,10 +1840,9 @@
     if (["radio", "dropdown", "checkgroup", "checkbox"].includes(f.type) && HIRE_NOTICE.test(L) && /^(i (hereby )?(understand|acknowledge|am aware)|please note|note|upon (employment|hire)|if (hired|offered))\b/.test(L) && !/\btruthful|\b(true|accurate|complete|correct)\b|\bdebar|\bpost government|\bfalsif|\bmisrepresent/.test(L)) {
       if (!namedLogged.has("ack|" + f.label)) {
         namedLogged.add("ack|" + f.label);
-        dbg(`notice acknowledgment (employment eligibility notice, not an attestation): ${f.label.slice(0, 80)} (blue)`);
+        dbg(`notice acknowledgment (employment eligibility notice): left for you: ${f.label.slice(0, 80)}`);
       }
-      if (f.type === "checkbox") return { value: true, review: true };
-      return FIX({ choose: ackOption, text: "I acknowledge", what: "notice acknowledgment" });
+      return NEEDS;
     }
     const LR = globalThis.AAF_QUESTION_RULES;
     // Total professional experience ("How many years of professional experience (non-internship and non-academic)?",
@@ -2064,9 +2071,9 @@
     if (/\b(consent|agree|opt ?in|permission|willing)\b/.test(L) && /\be ?mail(s|ed)?\b/.test(L) && /\b(contact(ed)?|reach(ed)? out|communicat\w*|notif\w*)\b/.test(L) && !/\b(newsletter|marketing|promotional|job alerts?|talent (community|network)|sms|text)\b/.test(L) && ["radio", "dropdown", "checkgroup", "checkbox"].includes(f.type)) {
       if (!namedLogged.has("emailconsent|" + f.label)) {
         namedLogged.add("emailconsent|" + f.label);
-        dbg(`email contact consent: Yes (blue): ${f.label.slice(0, 80)}`);
+        dbg(`email contact consent: left for you: ${f.label.slice(0, 80)}`);
       }
-      return FIX(f.type === "checkbox" ? true : { steps: [["Yes"], ["I consent", "I agree", "I do consent"]], exclude: /\b(no|not|decline|do not|don t)\b/, what: "email contact consent" });
+      return NEEDS;
     }
     // An account login / user name (iCIMS's combined page: "Login", autocomplete=username): the email.
     if (f.type === "text" && (/^(login|log in|user ?name|user id|login (name|id|e ?mail))$/.test(L) || f.ctrl?.getAttribute?.("autocomplete") === "username")) return p.email;
@@ -3465,13 +3472,12 @@
     }
 
     // Consent / certification checkboxes: the label, or (a card heading like "Confirmation of Information Provided"
-    // over the real statement) the checkbox's own text or the card's text. Never marketing / job-alert opt-ins. Choice
-    // fields pick the acknowledging option ("I acknowledge", "Yes", "I have read ..."), never a declining one. Legal
-    // agreements are never acknowledged for you (Orbital AI: "I acknowledge that I have opened, read, and understood
+    // over the real statement) the checkbox's own text or the card's text. All left for the
+    // applicant, unticked and yellow: these are their statements to make. Marketing / job-alert opt-ins stay as they are.
+    // Legal agreements are caught first (Orbital AI: "I acknowledge that I have opened, read, and understood
     // the Arbitration Agreement ... agreeing to be bound by the terms" was checked): arbitration, waivers,
     // non-competes, releases of claims, indemnification, "agree to be bound". Read in the field's own text, and for "I
-    // (confirm I) have read the above" in the text right above it. Yellow, logged with the phrase; plain notices
-    // (privacy notice, data transfer) keep the acknowledgment rule below.
+    // (confirm I) have read the above" in the text right above it. Yellow, logged with the phrase.
     const ackLike = f.type === "checkbox" || /^(i |by )|\b(acknowledge|agree|consent|confirm|accept|understand)\b/.test(L);
     if (ackLike && ["checkbox", "radio", "dropdown", "checkgroup"].includes(f.type)) {
       const own = norm(`${f.label} ${f.optionText || ""} ${f.cardText || ""} ${f.desc || ""}`);
@@ -3494,16 +3500,16 @@
     if (["radio", "dropdown", "checkgroup"].includes(f.type) && ackQ && !optIn.test(`${L} ${norm(f.desc || "")}`)) {
       if (!namedLogged.has("ack|" + f.label)) {
         namedLogged.add("ack|" + f.label);
-        dbg(`notice acknowledgment: ${f.label.slice(0, 80)} (blue)`);
+        dbg(`notice acknowledgment: left for you: ${f.label.slice(0, 80)}`);
       }
-      return FIX({ choose: ackOption, text: "I acknowledge", what: "notice acknowledgment" });
+      return NEEDS;
     }
     if (f.type === "checkbox") {
       const STRONG = /\bi (hereby )?(have read|have reviewed|have received|consent|agree|acknowledge|understand|certify|confirm|declare|attest)\b|\bhereby (confirm|certify|declare)\b/;
       const extra = norm(`${f.optionText || ""} ${f.cardText || ""}`);
       const marketing = /newsletter|marketing|promotional|subscribe|job alerts?|text messages|\bsms\b|talent (community|network)/.test(`${L} ${extra}`);
       if (!marketing && (T(/i (have read|have reviewed|have received|consent|agree|acknowledge|understand|certify|confirm)|terms and conditions|privacy (policy|notice|statement|terms|practices)|^privacy$/) || NOTICE_ACK.test(L) || ackQ || STRONG.test(extra)))
-        return { value: true, review: true };
+        return NEEDS;
     }
 
     return undefined;
