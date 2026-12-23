@@ -144,7 +144,8 @@ const HANDLERS = {
   FILL_TAB: (msg, s, send) => reply(fillTab(msg.tabId), send, { error: "Couldn't start the fill. Reload the page and try again." }),
   FILL_PROGRESS: (msg, s, send) => reply(fillProgress(msg.data || {}, s), send, { shown: false }),
   FILL_DONE: (msg, s, send) => reply(fillDone(msg.data || {}, s), send, { shown: false }),
-  SCROLL_NEEDS: (msg, s) => void chrome.tabs.sendMessage(s.tab.id, { type: "SCROLL_NEEDS" }, { frameId: lastFillFrame.get(s.tab.id) ?? 0 }).catch(() => {}),
+  // Answers { left }: false when nothing is left, so the message in the top page can close.
+  SCROLL_NEEDS: (msg, s, send) => reply(chrome.tabs.sendMessage(s.tab.id, { type: "SCROLL_NEEDS" }, { frameId: lastFillFrame.get(s.tab.id) ?? 0 }), send, {}),
   // A supported page loaded: is this the tab "Apply with Autofill" opened, still waiting for its form?
   WAITING: (msg, s, send) => reply(withTabs((t) => {
     const r = t[s.tab.id];

@@ -3118,17 +3118,44 @@
     function answeredSoon(f) {
       // Never while a fill runs, nor just after a stopped one: those are our own clicks (Chrome marks some as trusted).
       if (AAF.filling || Date.now() < (AAF.noLearnUntil || 0)) return;
-      clearTimeout(soon.get(f.c));
-      soon.set(f.c, setTimeout(() => {
+      clearTimeout(soon.get(f.c)?.timer);
+      const read = () => {
+        clearTimeout(soon.get(f.c)?.timer);
         soon.delete(f.c);
         const live = discover().find((x) => x.c === f.c || x.group.includes(f.group[0])) || f;
         const v = String(learnValue(live) || "").trim();
         if (AAF.filling) return;
         if (v) AAF.answered(live);
-      }, f.type === "checkgroup" ? 2000 : 250));
+      };
+      soon.set(f.c, { read, timer: setTimeout(read, f.type === "checkgroup" ? 2000 : 250) });
     }
+    // "Show what's left" pressed before that: what's answered counts now, so it goes to a question that isn't.
+    AAF.settleAnswers = () => [...soon.values()].forEach((x) => x.read());
     let menuField = null;
+    const isMenu = (f) => f?.kind === "react" || f?.kind === "custom";
     function watchUserAnswers() {
+      // A dropdown answered by keyboard fires neither a click nor a change of its own: Enter, Tab or Space in its open menu,
+      // or leaving it with an answer in it.
+      document.addEventListener(
+        "keydown",
+        (e) => {
+          const t = e.target;
+          if (!AAF.trustedEvent(e) || !["Enter", "Tab", " "].includes(e.key) || !t?.closest || AAF.isOwnUI?.(t)) return;
+          const f = fieldOf(t);
+          if (isMenu(f) && (t.closest('[aria-expanded="true"]') || f.c.querySelector('[aria-expanded="true"]'))) answeredSoon(f);
+        },
+        true
+      );
+      document.addEventListener(
+        "focusout",
+        (e) => {
+          const t = e.target;
+          if (!AAF.trustedEvent(e) || !t?.closest || AAF.isOwnUI?.(t) || !t.closest('[data-wdaf="needs"], [data-wdaf="optional"]')) return;
+          const f = fieldOf(t);
+          if (isMenu(f)) answeredSoon(f);
+        },
+        true
+      );
       document.addEventListener(
         "change",
         (e) => {

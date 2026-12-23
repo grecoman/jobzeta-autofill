@@ -876,7 +876,7 @@
     }
     // "need you" clicked in the top page's toast: scroll this frame to its first yellow field.
     if (msg?.type === "SCROLL_NEEDS") {
-      AAF.showNeeds();
+      sendResponse({ left: AAF.showNeeds() });
       return;
     }
     if (msg?.type === "PING") sendResponse({ ok: true });

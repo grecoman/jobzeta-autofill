@@ -34,10 +34,18 @@
   // The first question left for the person: on screen, with the keyboard in it. False when none is left.
   const INPUT = 'input:not([type="hidden"]):not([disabled]), textarea, select, [role="combobox"], button, [tabindex="0"]';
   function showNeeds() {
+    AAF.settleAnswers?.();
+    AAF.settleTouched?.();
     const c = document.querySelector('[data-wdaf="needs"]');
     if (!c) return false;
     c.scrollIntoView({ block: "center" });
-    (c.matches(INPUT) ? c : [...c.querySelectorAll(INPUT)].find((el) => el.getClientRects().length))?.focus({ preventScroll: true });
+    // Its first control that takes the keyboard; with none (a file stuck at its progress bar), the question itself.
+    for (const el of [...(c.matches(INPUT) ? [c] : []), ...[...c.querySelectorAll(INPUT)].filter((x) => x.getClientRects().length)]) {
+      el.focus({ preventScroll: true });
+      if (document.activeElement === el) return true;
+    }
+    if (!c.hasAttribute("tabindex")) c.tabIndex = -1;
+    c.focus({ preventScroll: true });
     return true;
   }
 

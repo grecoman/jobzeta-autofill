@@ -6,7 +6,7 @@
   const { visible, norm } = AAF;
   const STAR = /[*✱]|\(\s*required\s*\)/i;
   const SKIP = '[type=hidden], [type=submit], [type=button], [type=image], [type=reset], [type=search], [type=password], [role=search] *, nav *, footer *, [aria-hidden="true"], [aria-hidden="true"] *, [id*="captcha" i], [name*="captcha" i], [id^="ot-"], #onetrust-consent-sdk *, [class*="cookie" i] *';
-  const text = (el) => (el?.innerText || "").replace(/\s+/g, " ").trim();
+  const words = (el) => (el?.innerText || "").replace(/\s+/g, " ").trim(), text = words;
   const isTrap = (el) => /^hp_|honeypot/i.test(`${el.name} ${el.id}`) || /\bleave (this )?(field |box )?(blank|empty)\b/i.test(`${el.getAttribute("aria-label") || ""} ${text(el.labels?.[0])}`);
   // The question's wrapper: as far up as no other question's control comes in.
   function wrapOf(group, all) {
@@ -22,10 +22,41 @@
   function blank(group, wrap) {
     const el = group[0];
     if (["radio", "checkbox"].includes(el.type)) return !group.some((x) => x.checked);
+    // The other file's name (the cover letter's, once its box is redrawn) says nothing about this one.
+    const others = (AAF.run?.files || []).filter((r) => r.input !== el && (/cover/i.test(`${el.id} ${el.name}`) ? r.what !== "cover letter" : r.what !== "resume")).map((r) => r.file.name);
+    const text = (x) => others.reduce((t, n) => t.replaceAll(n, ""), words(x));
     if (el.type === "file") return !group.some((x) => x.files.length) && !/\.(pdf|docx?|rtf|txt|odt)\b/i.test(text(wrap)) && !/\.(pdf|docx?|rtf|txt|odt)\b/i.test(text(wrap.parentElement).slice(0, 400));
     return !String(el.value || "").trim() && !chosen(el);
   }
   const shown = (el) => visible(el) || ((el.type === "file" || el.type === "radio" || el.type === "checkbox") && visible(el.parentElement) && !!el.offsetParent !== !!el.hidden);
+
+  // ---- Whatever kind of control it is: a question the applicant has touched, with nothing blank left in it, is answered.
+  const touched = new WeakSet();
+  function nowAnswered(c) {
+    if (!touched.has(c)) return false;
+    const all = [...(c.matches("input, select, textarea") ? [c] : c.querySelectorAll("input, select, textarea"))].filter((el) => !el.disabled && !el.matches(SKIP) && !isTrap(el));
+    const files = all.filter((el) => el.type === "file"), rest = all.filter((el) => el.type !== "file" && shown(el)), done = new Set();
+    // A file box may lose its input once it has the file: then its name is there instead.
+    if (files.length ? blank(files, c) : !rest.length && !/\.(pdf|docx?|rtf|txt|odt)\b/i.test(words(c)) && !c.querySelector('[class*="single-value"], [class*="singleValue"]')) return false;
+    return rest.every((el) => {
+      if (done.has(el)) return true;
+      const group = ["radio", "checkbox"].includes(el.type) && el.name ? rest.filter((x) => x.type === el.type && x.name === el.name) : [el];
+      group.forEach((x) => done.add(x));
+      return !blank(group, c);
+    });
+  }
+  AAF.settleTouched = () => { for (const c of document.querySelectorAll('[data-wdaf="needs"]')) if (nowAnswered(c)) AAF.unmark(c); };
+  const later = new Map();
+  for (const type of ["change", "focusout", "click", "drop"]) document.addEventListener(type, (e) => {
+    const c = AAF.trustedEvent?.(e) && !AAF.filling && e.target.closest?.('[data-wdaf="needs"]');
+    if (!c || AAF.isOwnUI?.(e.target)) return;
+    touched.add(c);
+    if (type === "click") return; // opening it: judged when they leave it, change it, or press Show
+    for (const t of later.get(c) || []) clearTimeout(t);
+    // Ticks in a group settle first; an upload takes its time to show.
+    const waits = e.target.type === "file" || type === "drop" ? [800, 4000, 12000] : e.target.type === "checkbox" ? [2000] : [500];
+    later.set(c, waits.map((ms) => setTimeout(() => { if (!AAF.filling && c.dataset.wdaf === "needs" && nowAnswered(c)) AAF.unmark(c); }, ms)));
+  }, true);
 
   // Marks what was missed and returns { optional }: how many blank questions the form itself says are optional.
   AAF.lastLook = (adapter, { stopped } = {}) => {

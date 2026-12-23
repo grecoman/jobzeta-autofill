@@ -94,7 +94,7 @@
           if (!opts.onShow()) return close(); // all answered
         } else
           try {
-            chrome.runtime.sendMessage({ type: "SCROLL_NEEDS" });
+            chrome.runtime.sendMessage({ type: "SCROLL_NEEDS" }).then((r) => r?.left === false && close(), () => {});
           } catch {}
         // Out of the way of the question it shows.
         box.classList.add("small");
@@ -152,7 +152,7 @@
       const place = () => {
         if (!seen.size) return;
         const top = Math.min(...seen), height = Math.max(...seen) + 50 - top, small = !!host.shadowRoot.querySelector(".small");
-        host.style.top = `${Math.round(top + (covered ? Math.max(16, height * (small ? 0.75 : 0.5) - host.offsetHeight / 2) : 16))}px`;
+        host.style.top = `${Math.round(top + (covered ? Math.max(16, height * (small ? 0.65 : 0.5) - host.offsetHeight / 2) : 16))}px`;
       };
       const cover = new IntersectionObserver((entries) => {
         const e = entries[entries.length - 1];
@@ -242,7 +242,7 @@
         const place = () => {
           if (!seen.size) return;
           const top = Math.min(...seen), height = Math.max(...seen) + 50 - top, small = !!host.shadowRoot.querySelector(".small");
-          host.style.top = `${Math.round(top + (covered ? Math.max(16, height * (small ? 0.75 : 0.5) - host.offsetHeight / 2) : 16))}px`;
+          host.style.top = `${Math.round(top + (covered ? Math.max(16, height * (small ? 0.65 : 0.5) - host.offsetHeight / 2) : 16))}px`;
         };
         const cover = new IntersectionObserver((entries) => {
           const e = entries[entries.length - 1];
@@ -250,16 +250,21 @@
           if (e.isIntersecting && e.isVisible === false) wait = setTimeout(() => ((covered = true), cover.disconnect(), place()), 400);
         }, { trackVisibility: true, delay: 100 });
         let first = true;
+        const whole = new IntersectionObserver(([e]) => {
+          whole.disconnect();
+          if (e.intersectionRatio < 0.99) host.scrollIntoView({ block: "center" });
+        }, { threshold: [0, 0.99, 1] });
         const bands = new IntersectionObserver((entries) => {
           for (const e of entries) (e.isIntersecting ? seen.add : seen.delete).call(seen, Number(e.target.dataset.y));
-          // None of the form is on screen (it's below the job description): bring this into view, with its Stop button.
-          if (first && !seen.size) host.scrollIntoView({ block: "center" });
-          first = false;
           place();
+          if (!first) return;
+          first = false;
+          // The form starts below the fold, or only just above it: bring all of this into view, with its Stop button. Once.
+          whole.observe(host);
         });
         for (const m of marks.children) bands.observe(m);
         cover.observe(host);
-        host.__aafIO = { disconnect: () => (bands.disconnect(), cover.disconnect()) };
+        host.__aafIO = { disconnect: () => (bands.disconnect(), cover.disconnect(), whole.disconnect()) };
         host.__aafMarks = marks;
       }
     }
