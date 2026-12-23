@@ -435,7 +435,6 @@
       AAF.run = { filled: new Set(), kept: new Set(), extra: 0, handled: new Set(), noMatch: new Set(), startedAt: Date.now() };
       AAF.reloading = false;
       const tFill = AAF.fillClock.start();
-      toast("Filling…");
 
       AAF.setStep("Resume and sections");
       await A.fillSections(p, stats);
@@ -843,7 +842,8 @@
         AAF.hideToast?.();
         return { error: `stopped: ${e.message}` };
       }
-      toast(`Something broke: ${e.message}`);
+      dbg(`fill failed: ${e.message}`);
+      toast("Autofill stopped. What’s filled so far stays. Reload the page to try again.", 12000);
       return { error: e.message };
     } finally {
       progress.end();

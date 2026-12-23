@@ -2,7 +2,7 @@
 
 A Chrome extension that fills in job application forms with your [Jobzeta](https://jobzeta.com) details and the resume for
 that job. **You check every answer and submit it yourself.** It never clicks Submit or Next, creates accounts, types
-passwords or solves CAPTCHAs, and it's built to leave anything that asks you to agree, consent or certify for you to answer. Questions it can't answer from your saved details are outlined in yellow for you.
+passwords or solves CAPTCHAs, and it's built to leave anything that asks you to agree, consent or certify for you to answer. Questions it can't answer from your saved details get a dashed amber outline for you.
 
 It's a beta: it can miss a question or pick a wrong option, so read the form before you send it. Found a problem? Open an
 issue, or write to help@jobzeta.com. Please leave personal details out of issues.
@@ -42,6 +42,7 @@ folder.
     node tests/golden.js                                 # 148 saved forms, compared with tests/golden.json
     node tests/e2e.js                                    # the real extension, from Jobzeta to "applied"
     node tests/history.js                                # a form that already lists your jobs and schools
+    node tools/pictures.js --states=<folder>             # the store pictures, and every message to look over
     node tools/build.js                                  # the zip for the Chrome Web Store
     node tools/build.js --origin=http://localhost:3000   # dist/dev, for a local Jobzeta
 

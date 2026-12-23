@@ -1,4 +1,4 @@
-// Application Autofill: shared floating "Autofill page" button and toast.
+// Application Autofill: shared floating "Fill this form" button and toast.
 
 (() => {
   const AAF = globalThis.AAF;
@@ -20,14 +20,19 @@
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
       <style>
-        .wrap{font:13px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-        button{all:unset;cursor:pointer;background:#111827;color:#fff;padding:10px 14px;border-radius:999px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25)}
-        button:hover{background:#1f2937}
+        /* The site's look (jobzeta.com): white, one green button, 12px corners, no pills. The page's own styles stay out. */
+        :host{all:initial}
+        .wrap{font:16px/1.4 Geist,system-ui,"Segoe UI",sans-serif;letter-spacing:-.01em;display:flex;flex-direction:column;align-items:flex-end;gap:10px;-webkit-font-smoothing:antialiased}
+        button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:9px;min-height:46px;background:#0b7442;color:#fff;padding:0 18px 0 12px;border-radius:12px;font-weight:600;white-space:nowrap;box-shadow:0 0 0 1px rgb(255 255 255/.7),0 14px 28px -12px rgb(10 61 38/.6);transition:background-color .18s,transform .12s}
+        button:hover{background:#0a6539}
+        button:active{transform:translateY(1px)}
+        button:focus-visible{outline:2px solid #14231b;outline-offset:3px}
         button[disabled]{opacity:.6;cursor:default}
-        .toast{display:none;max-width:280px;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
-        .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+        .mark{width:24px;height:24px;flex:none}
+        .toast{display:none;box-sizing:border-box;max-width:320px;background:#fff;color:#14231b;border:1px solid #dfe9e2;border-radius:18px;padding:14px 18px;font-weight:500;box-shadow:0 24px 48px -20px rgb(10 61 38/.45),0 2px 6px rgb(10 61 38/.08)}
+        @media (prefers-reduced-motion:reduce){button{transition:none}}
       </style>
-      <div class="wrap"><div class="toast"></div><button>Autofill page</button></div>`;
+      <div class="wrap"><div class="toast" role="status"></div><button type="button"><svg class="mark" aria-hidden="true" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#111"/><g transform="translate(29.5 22.1)"><path fill="#fff" d="M0 0H11V20.01H0ZM11 20A15.5 14.8 0 0 1 -4.5 34.8H-9.5V25.2H-4.5A4.5 5.2 0 0 0 0 20Z"/><path fill="#18a35a" d="M0 -16H11V-5H0Z"/></g></svg>Fill this form</button></div>`;
     document.documentElement.appendChild(host);
     // A press on the button never reaches the page: a dialog that closes on any pointerdown outside it (YC Work at
     // a Startup's Radix Apply dialog) closed itself when the button was clicked, leaving nothing to fill. Every

@@ -7,11 +7,11 @@
 // It must not use anything outside itself (chrome.scripting serializes the function).
 //
 // data: { filled, kept, needs, blue, site, note, action, traps, honesty, stopped }
-// opts: { local }  "need you" scrolls this document to the first yellow field (else it asks the background
+// opts: { local }  "need you" scrolls this document to the first field left for the person (else it asks the background
 //                  to scroll the frame that filled);
 //       { frame }  inside an iframe: placed in the part of the iframe that is visible on screen (an embedded
 //                  form's iframe is as tall as the form, so a fixed toast would sit far below the fold).
-// Stays about 10 s (30 s with a button, a note or a red warning), or until closed.
+// Stays 15 s (45 s with a question left, a button, a note or a red warning), or until closed.
 
 (() => {
   if (globalThis.AAF_DONE_TOAST) return;
@@ -25,60 +25,65 @@
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
       <style>
-        .box{font:14px/1.5 system-ui,sans-serif;width:290px;box-sizing:border-box;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:12px;padding:14px 34px 14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.18);display:grid;gap:4px}
-        .head{font-weight:650;font-size:15px}
-        .note{color:#4b5563;font-size:13px;display:block;margin-top:4px}
-        .x{all:unset;position:absolute;top:6px;right:8px;cursor:pointer;color:#6b7280;font-size:15px;line-height:1}
-        .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
-        .needs{cursor:pointer;text-decoration:underline}
-        .mut{color:#4b5563;font-size:13px}
-        .act{all:unset;cursor:pointer;margin-top:6px;background:#111827;color:#fff;padding:6px 14px;border-radius:8px;font-weight:600;font-size:13px;justify-self:start}
-        .act:focus-visible,.x:focus-visible,.needs:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+        :host{all:initial}
+        .box{position:relative;font:16px/1.4 Geist,system-ui,"Segoe UI",sans-serif;width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;background:#fff;color:#14231b;border:1px solid #dfe9e2;box-shadow:0 30px 60px -28px rgb(10 61 38/.5),0 2px 6px rgb(10 61 38/.08);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;border-radius:22px;padding:20px 22px 22px;display:grid;gap:8px;animation:in .26s cubic-bezier(.22,.7,.25,1)}
+        @keyframes in{from{opacity:0;transform:translateY(-8px)}}
+        .head{font-weight:700;font-size:21px;line-height:1.15;letter-spacing:-.03em;color:#0b7442;padding-right:32px}
+        .mut{color:#4d5b53}
+        .note{color:#4d5b53;font-size:15px}
+        .row{display:flex;align-items:center;gap:10px;font-weight:500}
+        .row i{flex:none;box-sizing:border-box;width:22px;height:14px;border-radius:5px;border:2px solid}
+        .x{all:unset;position:absolute;top:12px;right:12px;width:36px;height:36px;display:grid;place-items:center;border-radius:10px;cursor:pointer;color:#4d5b53}
+        .x:hover{background:#f1f6f2;color:#14231b}
+        .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+        .act{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:44px;padding:0 16px;border:1px solid #bfd2c6;border-radius:12px;background:#fff;color:#14231b;font-weight:600;white-space:nowrap}
+        .act:hover{background:#f1f6f2}
+        .act.main{background:#0b7442;border-color:#0b7442;color:#fff}
+        .act.main:hover{background:#0a6539}
+        .act:focus-visible,.x:focus-visible{outline:2px solid #14231b;outline-offset:2px}
+        @media (prefers-reduced-motion:reduce){.box{animation:none}}
       </style>
-      <div class="box"><button class="x" title="Close" aria-label="Close">&times;</button></div>`;
+      <div class="box" role="status"><button type="button" class="x" title="Close" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>`;
     const box = root.querySelector(".box");
-    const line = (text, color, cls) => {
+    // `edge`: the outline those fields have on the page (shared/highlights.js), as [style, color].
+    const line = (text, edge, cls) => {
       const d = document.createElement("div");
-      if (color) {
-        const dot = document.createElement("span");
-        dot.className = "dot";
-        dot.style.background = color;
-        d.appendChild(dot);
+      d.className = edge ? "row" : cls;
+      if (edge) {
+        const key = document.createElement("i");
+        key.style.borderStyle = edge[0];
+        key.style.borderColor = edge[1];
+        d.appendChild(key);
       }
-      const t = document.createElement("span");
-      t.textContent = text;
-      if (cls) t.className = cls;
-      d.appendChild(t);
+      d.appendChild(document.createTextNode(text));
       box.appendChild(d);
-      return t;
+    };
+    let acts = null;
+    const button = (text, main, onClick) => {
+      if (!acts) { acts = document.createElement("div"); acts.className = "acts"; }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = main ? "act main" : "act";
+      b.textContent = text;
+      b.addEventListener("click", onClick);
+      acts.appendChild(b);
     };
     const n = (v) => Number(v) || 0;
     const total = n(data.filled) + n(data.kept), many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
     const head = document.createElement("div");
     head.className = "head";
+    if (!total) head.style.color = "#14231b"; // green is for something done
     head.textContent = data.stopped ? `Stopped. ${many(total, "answer", "answers")} filled so far` : total ? `${many(total, "answer", "answers")} filled` : "Nothing to fill on this page";
     box.appendChild(head);
-    const needs = n(data.needs) ? line(`${many(n(data.needs), "question needs", "questions need")} you`, "#f59e0b", "needs") : null;
-    if (n(data.optional)) line(`${many(n(data.optional), "optional question", "optional questions")} left blank`, "#9ca3af");
-    if (n(data.blue)) line(`${many(n(data.blue), "answer", "answers")} worth a second look`, "#3b82f6");
-    if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, "#dc2626");
-    if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, "#dc2626");
+    if (total) line("Check the form, then finish it yourself.", null, "mut");
+    if (n(data.needs)) line(`${many(n(data.needs), "question needs", "questions need")} you`, ["dashed", "#b98a2f"]);
+    if (n(data.blue)) line(`${many(n(data.blue), "answer", "answers")} worth a second look`, ["solid", "#6477e0"]);
+    if (n(data.optional)) line(`${many(n(data.optional), "optional question", "optional questions")} left blank`, ["dotted", "#7d9487"]);
+    if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, ["solid", "#b42329"]);
+    if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, ["solid", "#b42329"]);
     if (data.note) line(data.note, null, "note");
-    if (total) line("Check the form, then submit it yourself.", null, "mut");
-    // A follow-up ("Add to my profile"), only where the content script shows the toast itself.
-    if (data.action && typeof opts.onAction === "function") {
-      const b2 = document.createElement("button");
-      b2.textContent = data.action;
-      b2.className = "act";
-      b2.addEventListener("click", () => {
-        host.remove();
-        opts.onAction();
-      });
-      box.appendChild(b2);
-    }
     if (n(data.needs)) {
-      needs.title = "Scroll to the first field that needs you";
-      needs.addEventListener("click", () => {
+      button(n(data.needs) === 1 ? "Show the question" : "Show the first one", true, () => {
         if (opts.local) document.querySelector('[data-wdaf="needs"]')?.scrollIntoView({ block: "center" });
         else
           try {
@@ -86,6 +91,14 @@
           } catch {}
       });
     }
+    // A follow-up ("Add to my profile"), only where the content script shows the toast itself.
+    if (data.action && typeof opts.onAction === "function") {
+      button(data.action, !n(data.needs), () => {
+        host.remove();
+        opts.onAction();
+      });
+    }
+    if (acts) box.appendChild(acts);
     let io = null;
     let marks = null;
     const close = () => {
@@ -95,7 +108,13 @@
     };
     root.querySelector(".x").addEventListener("click", close);
     // Counted from when it can be seen: a form filled in a background tab still has its message when they get there.
-    const closeLater = () => setTimeout(close, data.action || data.note || n(data.traps) || n(data.honesty) ? 45000 : 15000);
+    // Stays while the pointer or the keyboard is on it.
+    const wait = n(data.needs) || data.action || data.note || n(data.traps) || n(data.honesty) ? 45000 : 15000;
+    let timer = 0;
+    const closeLater = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => (box.matches(":hover, :focus-within") ? closeLater() : close()), wait);
+    };
     if (!document.hidden) closeLater();
     else document.addEventListener("visibilitychange", closeLater, { once: true });
     (document.body || document.documentElement).appendChild(host);
@@ -152,16 +171,22 @@
       const root = host.attachShadow({ mode: "open" });
       root.innerHTML = `
         <style>
-          .box{font:13px/1.45 system-ui,sans-serif;display:flex;align-items:center;gap:10px;max-width:320px;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px 8px 12px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
-          .spin{width:10px;height:10px;border-radius:50%;border:2px solid #93c5fd;border-top-color:#2563eb;animation:r .9s linear infinite;flex:none}
+          :host{all:initial}
+          .box{font:16px/1.4 Geist,system-ui,"Segoe UI",sans-serif;display:flex;align-items:center;gap:14px;box-sizing:border-box;width:340px;max-width:calc(100vw - 32px);background:#fff;color:#14231b;border:1px solid #dfe9e2;box-shadow:0 30px 60px -28px rgb(10 61 38/.5),0 2px 6px rgb(10 61 38/.08);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;border-radius:22px;padding:14px 14px 14px 20px;animation:in .26s cubic-bezier(.22,.7,.25,1)}
+          @keyframes in{from{opacity:0;transform:translateY(-8px)}}
+          .spin{box-sizing:border-box;width:20px;height:20px;border-radius:50%;border:3px solid #cfe9da;border-top-color:#0b7442;animation:r 1.1s linear infinite;flex:none}
           @keyframes r{to{transform:rotate(360deg)}}
           .t{flex:1;min-width:0}
-          .step{color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-          .note{color:#c2410c;font-size:12px}
-          button{all:unset;cursor:pointer;background:#111827;color:#fff;padding:5px 10px;border-radius:999px;font-weight:600;flex:none}
+          b{display:block;font-weight:700;letter-spacing:-.02em}
+          .step{display:block;color:#4d5b53;font-size:15px;overflow-wrap:anywhere}
+          .note{color:#7d4a05;font-size:15px}
+          button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid #bfd2c6;border-radius:12px;background:#fff;color:#14231b;font-weight:600;flex:none}
+          button:hover{background:#f1f6f2}
+          button:focus-visible{outline:2px solid #14231b;outline-offset:2px}
           button[disabled]{opacity:.6;cursor:default}
+          @media (prefers-reduced-motion:reduce){.box{animation:none}.spin{animation-duration:4s}}
         </style>
-        <div class="box"><span class="spin"></span><div class="t"><b>Autofilling…</b> <span class="step"></span><div class="note"></div></div><button class="stop" title="Stop the autofill (fields already filled stay as they are)">Stop</button></div>`;
+        <div class="box"><span class="spin"></span><div class="t"><b>Filling the form…</b><span class="step"></span><div class="note"></div></div><button type="button" class="stop" title="Stop the autofill (fields already filled stay as they are)">Stop</button></div>`;
       const stop = root.querySelector(".stop");
       stop.addEventListener("click", () => {
         stop.disabled = true;

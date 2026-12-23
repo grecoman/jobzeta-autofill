@@ -2955,7 +2955,6 @@
       }
       if (up) {
         AAF.countFill("resume");
-        toast("Uploaded resume…");
         // The portal may parse the resume and re-render parts of the form; let it settle first.
         dbg(`resume: waited ${await waitQuiet(formRoot())} ms for the form to settle`);
         if (cfg.afterUpload) dbg(await cfg.afterUpload());

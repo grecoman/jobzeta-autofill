@@ -171,7 +171,7 @@ setTimeout(async () => {
   const r = (x) => Math.round(x);
   const box = (el) => { const b = el.getBoundingClientRect(); return { b, s: "x " + r(b.left) + "-" + r(b.right) + " y " + r(b.top) + "-" + r(b.bottom) }; };
   const placeCheck = () => {
-    const hb = [...document.querySelectorAll("*")].map((x) => x.shadowRoot?.querySelector("button")).find((b) => b && b.textContent.trim() === "Autofill page");
+    const hb = [...document.querySelectorAll("*")].map((x) => x.shadowRoot?.querySelector("button")).find((b) => b && b.textContent.trim() === "Fill this form");
     const ab = document.querySelector('[data-testid="Apply"]');
     if (!hb) return "no Autofill button";
     const a = box(hb), s = ab && getComputedStyle(ab).display !== "none" ? box(ab) : null;

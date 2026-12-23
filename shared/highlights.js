@@ -1,12 +1,12 @@
-// Application Autofill: shared field highlights (blue = auto-filled, double-check; yellow = needs you;
-// red = possible AI-detection trap, leave it blank).
+// Application Autofill: shared field highlights (solid periwinkle = auto-filled, double-check; dashed amber = needs
+// you, as on jobzeta.com/autofill; the line style tells them apart without the color; red = possible AI-detection trap, leave it blank).
 
 (() => {
   const AAF = globalThis.AAF;
   if (!AAF.once("highlights")) return;
 
   // ------------------------------------------------------------ highlights
-  const COLORS = { needs: "#f59e0b", optional: "#9ca3af", ai: "#3b82f6", review: "#3b82f6", trap: "#dc2626", honesty: "#dc2626" };
+  const COLORS = { needs: "#b98a2f", optional: "#7d9487", ai: "#6477e0", review: "#6477e0", trap: "#b42329", honesty: "#b42329" };
   const TITLES = {
     needs: "Jobzeta Autofill: answer this one yourself",
     optional: "Jobzeta Autofill: optional, left blank",
@@ -17,9 +17,9 @@
     AAF.handled?.(f);
     const c = f.c;
     c.dataset.wdaf = kind;
-    c.style.outline = kind === "optional" ? `1px dashed ${COLORS[kind]}` : `2px solid ${COLORS[kind]}`;
+    c.style.outline = kind === "optional" ? `1px dotted ${COLORS[kind]}` : `2px ${kind === "needs" ? "dashed" : "solid"} ${COLORS[kind]}`;
     c.style.outlineOffset = "4px";
-    c.style.borderRadius = "6px";
+    c.style.borderRadius = "10px";
     c.title = TITLES[kind] || "Jobzeta Autofill: filled automatically, double-check it";
   }
   function unmark(c) {

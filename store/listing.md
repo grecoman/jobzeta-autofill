@@ -42,4 +42,5 @@ for creditworthiness.
 
 **Privacy policy:** https://jobzeta.com/privacy#autofill  ·  **Support:** help@jobzeta.com
 
-**Still needed:** 1 to 5 screenshots at 1280x800 and a 440x280 tile, taken from the finished site flow.
+**Pictures** (made-up person and company; redraw with `node tools/pictures.js`): `1-filled.png` and `2-button.png` at 1280x800, and the
+`tile-440x280.png` tile. A third, of the job page's Apply with Autofill, can be added once the new site is live.

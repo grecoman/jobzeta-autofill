@@ -214,7 +214,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
 function badge(tabId, res) {
   const text = !res ? "…" : res.error ? "!" : res.needs ? String(res.needs) : "✓";
   chrome.action.setBadgeText({ tabId, text }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: !res ? "#6b7280" : res.error || res.needs ? "#b45309" : "#15803d" }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ tabId, color: !res ? "#4d5b53" : res.error || res.needs ? "#9a5b06" : "#0b7442" }).catch(() => {});
 }
 const filling = new Set(); // tabs with a fill started by the popup / shortcut
 function pausedBadge(tabId, paused, done) {

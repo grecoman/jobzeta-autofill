@@ -279,7 +279,7 @@ function wireWorkable() {
 <script>
 setTimeout(async () => {
   const spa = {};
-  const btnHost = () => [...document.querySelectorAll("*")].find((x) => x.shadowRoot && [...x.shadowRoot.querySelectorAll("button")].some((b) => b.textContent.trim() === "Autofill page"));
+  const btnHost = () => [...document.querySelectorAll("*")].find((x) => x.shadowRoot && [...x.shadowRoot.querySelectorAll("button")].some((b) => b.textContent.trim() === "Fill this form"));
   const btnState = () => { const h = btnHost(); return h ? (h.style.display === "none" ? "hidden" : h.dataset.aafSpot === "inline" ? "inline" : getComputedStyle(h).position === "fixed" ? "floating" : "elsewhere") : "none"; };
   wireWorkable();
   let stats;
