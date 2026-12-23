@@ -218,7 +218,7 @@ function uploadedFiles(box) {
     const name = (el.textContent.match(FILE_NAME) || [])[2]?.trim();
     if (!name || out.some((x) => x.name === name)) continue;
     // A drop zone's instructions name file types, not a file ("Drop or select (.doc / .docx / .pdf)", Rippling).
-    if (/^(drop|drag|select|choose|browse|upload|attach|click)\b|\(\s*\.\w+\s*\/|^\(?\.\w+\)?$/i.test(name) || /\b(drop|drag) (or|and|&) (select|drop|browse)\b|\baccepted (file )?types?\b/i.test(el.textContent)) continue;
+    if (/^(drop|drag|select|choose|browse|upload|attach|click)\b|\(\s*\.\w+\s*\/|^\(?\.\w+\)?$/i.test(name) || /\b(drop|drag) (or|and|&) (select|drop|browse)\b|\baccepted (file )?types?\b|\bfiles? only\b|\bsize limit\b/i.test(el.textContent)) continue;
     let del = null;
     for (let a = el; a && a !== box.parentElement && !del; a = a.parentElement) {
       del = [...a.querySelectorAll('button, [role="button"], a')].find((b) => {

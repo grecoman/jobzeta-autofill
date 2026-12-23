@@ -93,6 +93,7 @@
         "shared/hosts.js",
         "adapters/workday.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -123,6 +124,7 @@
         "shared/form.js",
         "adapters/greenhouse.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -150,6 +152,7 @@
         "shared/form.js",
         "adapters/ashby.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -177,6 +180,7 @@
         "shared/form.js",
         "adapters/rippling.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -203,6 +207,7 @@
         "shared/form.js",
         "adapters/workable.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -231,6 +236,7 @@
         "shared/form.js",
         "adapters/lever.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -258,6 +264,7 @@
         "shared/form.js",
         "adapters/gem.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -285,6 +292,7 @@
         "shared/form.js",
         "adapters/icims.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -345,6 +353,7 @@
         "vendor/autograph/adapters/teamtailor.js",
         "adapters/bridge.js",
         "shared/submitted.js",
+        "shared/leftover.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"

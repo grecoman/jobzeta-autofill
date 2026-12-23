@@ -313,6 +313,9 @@
         dbg(`${what}: summary reset before Update (shows ${el.value.length} characters); setting it again`);
         await setLongText(el, v, what);
       }
+      // Workable notes "this section has unsaved changes" 200 ms after each change. Update pressed sooner, or the next
+      // entry started sooner after it, can leave that note standing, and then its Submit refuses a finished form.
+      await sleep(300);
       click(save);
       const ok = await waitFor(() => !editorIn(sec) && groupsIn(sec).length > before && groupsIn(sec).some((g) => K.same(g, x)), 3000);
       if (!ok) {
@@ -325,6 +328,7 @@
       dbg(`${what}: saved (${Object.entries(g.dd).map(([k, v]) => `${k} "${v}"`).join(", ") || g.text.slice(0, 80)})`);
       mark({ c: g.el, label: what }, "review");
       AAF.countFill({ c: g.el, label: what });
+      await sleep(300);
     }
   }
 

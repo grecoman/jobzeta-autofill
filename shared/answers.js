@@ -138,6 +138,10 @@
   // The question that asks which school, not whether you study now.
   const WHICH_SCHOOL = /^(which|what) (school|university|college)( or (school|university|college))? (are|do|did|have) you\b.*\battend/;
 
+  // A box that names the places it means ("Which location are you interested in? (Kingston/Montego Bay)"), none of them
+  // yours: a home city typed there would be wrong.
+  const namesOtherPlaces = (label, city) => { const inside = String(label || "").match(/\(([^)]*(?:\/|,|\bor\b)[^)]*)\)/)?.[1] || ""; return /[A-Z][a-z]/.test(inside) && !/\b(city|state|zip|country|e\.?g|optional|required)\b/i.test(inside) && !(city && norm(inside).includes(norm(city))); };
+
   // A saved answer for this question: { value } for the form, { missing } (what to add in Jobzeta), or null (not ours).
   // L = the question's own words, normalized; the description never decides (an ITAR note under "Citizenship Status").
   function savedAnswer(L, type, a, options = null) {
@@ -148,11 +152,14 @@
     if (lives !== null) return { value: { choose: (t) => (t || []).find((x) => norm(x) === (lives ? "yes" : "no")) || null, text: "", what: "where you live" } };
     if (/\bclearances?\b/.test(L) && !/\b(eligib\w*|obtain|willing|able|sponsor\w*|past|previous\w*)\b|^if\b|^(do|have|are|did) you\b/.test(L) && L.split(" ").length <= 12)
       return a.clearanceLevel ? { value: { choose: (t) => chooseClearance(t, a.clearanceLevel), text: "", what: "clearance level" }, orElse: true } : { missing: "security clearance", orElse: true };
-    if (/\bessential (job )?(functions?|duties)\b/.test(L) && /\b(can|able|perform|capable)\b/.test(L) && !/\b(reasons?|unable|cannot|cant|prevents?|limits?|describe|explain|if)\b/.test(L)) {
+    if (/\bessential (job )?(functions?|duties)\b/.test(L) && /\b(can|able|perform|capable)\b/.test(L) && !/\b(reasons?|unable|cannot|cant|prevents?|limits?|describe|explain|if|interfer\w*|hinder\w*|impair\w*|affect\w*|restrict\w*|anything|difficult\w*|concerns?)\b/.test(L)) { // never the question turned around: \"anything that will interfere with ...\"
       if (!a.essentialFunctions) return { missing: "essential job functions" };
       const rx = a.essentialFunctions === "Yes" ? /^yes$/ : /^no$/;
       return { value: { choose: (t) => (t || []).find((x) => rx.test(norm(x))) || ((h) => (h.length === 1 ? h[0] : null))((t || []).filter((x) => norm(x).startsWith(a.essentialFunctions.toLowerCase() + " "))), text: "", what: "essential functions" } };
     }
+    // The period of the pay just given ("Per Hour or Annually?"): the saved figure is a yearly one.
+    if (a.pay?.min && a.pay.period === "year" && /^(is this |paid |pay |salary )?(per hour|hourly|annual(ly)?|salary) or (per year|annual(ly)?|yearly|salar(y|ied)|per hour|hourly)$/.test(L))
+      return { value: { choose: (t) => (t || []).find((x) => /^(annual(ly)?|yearly|per year|salar(y|ied))$/.test(norm(x))) || null, text: "", what: "pay period" } };
     if (/\bhighest\b.*\b(education|degree|schooling)\b/.test(L) && !/\b(name|year|date|when|where|school|major|field)\b/.test(L) && type !== "checkgroup" && a.highestCompleted)
       return { value: { choose: (t) => chooseLevel(t, a.highestCompleted), text: "", what: "highest education completed" } };
     if (/\bshifts?\b/.test(L) && /\b(willing|able|available|availability|prefer\w*|which|what|interested|open to|can you|select)\b/.test(L) && !/\b(experience|worked|current|currently|how many|describe)\b/.test(L)) {
@@ -170,5 +177,5 @@
     return null;
   }
 
-  Object.assign(AAF, { pickSchool, schoolSearches, degreeSteps, majorOf, majorFallbacks, chooseCitizenship, chooseClearance, shiftsIn, savedAnswer, WHICH_SCHOOL, highestCompleted, chooseLevel });
+  Object.assign(AAF, { pickSchool, schoolSearches, degreeSteps, majorOf, majorFallbacks, chooseCitizenship, chooseClearance, shiftsIn, savedAnswer, WHICH_SCHOOL, namesOtherPlaces, highestCompleted, chooseLevel });
 })();

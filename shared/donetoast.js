@@ -59,6 +59,7 @@
     head.textContent = data.stopped ? `Stopped. ${many(total, "answer", "answers")} filled so far` : total ? `${many(total, "answer", "answers")} filled` : "Nothing to fill on this page";
     box.appendChild(head);
     const needs = n(data.needs) ? line(`${many(n(data.needs), "question needs", "questions need")} you`, "#f59e0b", "needs") : null;
+    if (n(data.optional)) line(`${many(n(data.optional), "optional question", "optional questions")} left blank`, "#9ca3af");
     if (n(data.blue)) line(`${many(n(data.blue), "answer", "answers")} worth a second look`, "#3b82f6");
     if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, "#dc2626");
     if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, "#dc2626");

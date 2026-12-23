@@ -97,9 +97,23 @@
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
   // shows its form only after you press its own Apply button says so; that button is yours to press.
-  let waiting = null, asked = false, hinted = false;
+  let waiting = null, asked = false, hinted = false, pressed = 0;
   const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
   if (AAF.alive()) tell("WAITING").then((r) => (waiting = r?.waiting ? Date.now() : 0));
+  // The posting's own "Apply" button, which only opens the form: pressed for the applicant, who asked for exactly that on
+  // Jobzeta. Never on sites where it leads to making an account, and never "Apply with LinkedIn / Indeed".
+  const APPLY_TEXT = /^(apply|apply now|apply here|apply online|apply for (this )?(job|position|role|opening)( online)?|apply to (this )?(job|position|role)|start (your )?application|apply manually|i m interested)$/;
+  const ACCOUNTS = new Set(["workday", "icims", "successfactors", "ukg", "adp"]);
+  function pressApply() {
+    if (ACCOUNTS.has(A.name) || !AAF.alive()) return false;
+    const b = [...document.querySelectorAll('a[href], button, [role="button"]')].find((el) => AAF.visible(el) && !el.disabled && !AAF.isOwnUI?.(el) && !el.closest("form") && APPLY_TEXT.test(norm(el.innerText || el.getAttribute("aria-label") || "")));
+    if (!b) return false;
+    dbg(`opening the form: "${(b.innerText || "").trim().slice(0, 40)}"`);
+    // A link that would open another tab opens here, so this stays the tab being filled.
+    if (b.tagName === "A" && b.target === "_blank" && /^https:/.test(b.href)) location.assign(b.href);
+    else b.click();
+    return true;
+  }
   async function startWhenReady() {
     if (!waiting || asked || running) return;
     if (A.isFormPage() && !A.passiveFrame?.()) {
@@ -109,11 +123,15 @@
       AAF.fillBehind(r.behind);
       const res = await fillPage().catch(() => ({ error: "Autofill stopped. Reload the page and try again." }));
       AAF.fillBehind(false);
-      // They haven't touched this page yet: start them at the first question that needs them, else at the top.
+      // They haven't touched this page yet: start them at the first question that needs them, else where the form begins
+      // (Greenhouse puts it under the whole job description).
       const first = document.querySelector('[data-wdaf="needs"]');
-      if (!res?.error) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, 0);
+      const top = !first && AAF.formTop?.();
+      if (!res?.error) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
-    } else if (!hinted && window.top === window && Date.now() - waiting > 4000) {
+    } else if (window.top === window && pressed < 2 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
+      pressed++;
+    } else if (!hinted && window.top === window && Date.now() - waiting > 5000 + pressed * 4000) {
       hinted = true;
       const H = globalThis.JZ_HOSTS;
       if (H.closedUrl(location.href) || H.closedText(document.body?.innerText)) {
@@ -122,9 +140,42 @@
         toast("This posting looks closed.", 20000);
         return;
       }
-      toast("Press <b>Apply</b> on this page. Autofill starts when the form opens.", 20000);
+      const step = [...document.querySelectorAll("main select, main input, form select, form input, select")].some((el) => AAF.visible(el) && !el.closest("nav, header, footer, [role=search]"));
+      toast(step ? "Finish this step yourself. Autofill starts when the form opens." : "Press <b>Apply</b> on this page. Autofill starts when the form opens.", 20000);
     }
   }
+
+  // The next step of the same application, after your own Next / Continue in a form Autofill has filled: it's filled too.
+  // Only once the step on screen has really changed (a refused Next leaves the same questions), and never a step it has
+  // filled before: going back and forth keeps what you put there.
+  const NEXT_TEXT = /^(next|next (step|page|section)|continue|save (and |& )?continue|proceed)$/;
+  const stepsDone = new Set();
+  const stepNow = () => A.discoverFields().filter((f) => f.c?.isConnected && AAF.visible(f.c)).map((f) => f.nl).sort().join("|");
+  let nextTimer = 0;
+  document.addEventListener("click", (e) => {
+    const b = AAF.trustedEvent(e) && e.target.closest?.('button, input[type="submit"], input[type="button"], a, [role="button"]');
+    if (!b || AAF.isOwnUI?.(b) || !NEXT_TEXT.test(norm(b.innerText || b.value || "")) || running || !stepsDone.size || !A.isFormPage()) return;
+    const from = stepNow(), until = Date.now() + 15000;
+    stepsDone.add(from);
+    let last = "";
+    clearInterval(nextTimer);
+    nextTimer = setInterval(() => {
+      if (Date.now() > until || running || !AAF.alive()) return clearInterval(nextTimer);
+      const now = A.isFormPage() ? stepNow() : "";
+      const settled = now && now === last; // the same twice in a row: the step has finished drawing
+      last = now;
+      if (!settled || stepsDone.has(now)) return;
+      // Mostly new questions, not one more shown on the same step.
+      const old = new Set(from.split("|")), list = now.split("|");
+      if (list.filter((x) => old.has(x)).length * 2 > list.length) return;
+      clearInterval(nextTimer);
+      dbg("the next step of the form: filling it too");
+      fillPage().then((res) => {
+        if (res?.error) return;
+        document.querySelector('[data-wdaf="needs"]')?.scrollIntoView({ block: "center" });
+      }).catch(() => {});
+    }, 500);
+  }, true);
 
   // Fields the user edited by hand during this page session (trusted input / change / click events
   // inside them). Their values are never replaced; if they differ from the profile they're outlined
@@ -157,6 +208,7 @@
   async function verifySweep(stats) {
     const runs = AAF.filledThisRun || [];
     AAF.filledThisRun = null; // the re-fills below aren't recorded again
+    AAF.formTop = () => runs.map((r) => r.f.c).filter((c) => c?.isConnected && AAF.visible(c)).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
     const last = new Map();
     for (const r of runs) last.set(r.f.c, r); // the last fill of each field
     let fields = null;
@@ -280,6 +332,8 @@
       dbg("resume: still not shown on the form, left for you");
       mark({ c: late.box, id: "resume", label: "Resume" }, "needs");
     }
+    let optional = 0;
+    try { ({ optional } = AAF.lastLook(A, { stopped })); } catch (e) { dbg(`last look failed: ${e.message}`); }
     stats.needs = document.querySelectorAll('[data-wdaf="needs"]').length;
     stats.blue = document.querySelectorAll('[data-wdaf="review"]').length;
     stats.review = stats.blue;
@@ -288,6 +342,10 @@
     if ((unsaid.length || AAF.jobzetaResume) && !stopped && !AAF.run.toastNote) {
       AAF.run.toastNote = [AAF.jobzetaResume, unsaid.length && `Not in your Jobzeta profile yet: ${unsaid.join(", ")}.`].filter(Boolean).join(" ");
     }
+    // A cookie notice over the whole page hides the filled form until it's answered (Workable, on a first visit). Theirs to answer.
+    const over = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    const cookies = over && !over.closest("form") && [...document.querySelectorAll("button")].some((b) => AAF.visible(b) && /^(decline|reject|accept|allow)( all)?( cookies)?$/.test(norm(b.innerText || "")));
+    if (cookies && getComputedStyle(over).position === "fixed") AAF.run.toastNote = ["Answer the site's cookie notice first to see the form.", AAF.run.toastNote].filter(Boolean).join(" ");
     if (unsaid.length && !stopped && !AAF.run.toastAction) {
       AAF.run.toastAction = { label: "Add to my profile", run: () => window.open("https://jobzeta.com/app/profile#application-details", "_blank", "noopener") };
     }
@@ -296,7 +354,7 @@
     const traps = document.querySelectorAll('[data-wdaf="trap"]').length;
     if (traps) dbg(`possible AI-detection traps: ${traps} (red), leave them blank`);
     const honesty = document.querySelectorAll('[data-wdaf="honesty"]').length;
-    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(traps ? { traps } : {}), ...(honesty ? { honesty } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
+    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(optional ? { optional } : {}), ...(traps ? { traps } : {}), ...(honesty ? { honesty } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
     const onAction = AAF.run.toastAction?.run;
     AAF.noteFill?.(stats);
     AAF.hideToast?.();
@@ -734,6 +792,7 @@
 
       AAF.setStep("Final check");
       await verifySweep(stats);
+      stepsDone.add(stepNow());
       await lateReveal("after the final sweep");
       markLeft();
       revealObs.disconnect();

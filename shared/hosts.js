@@ -29,6 +29,7 @@
     if (greenhouse) return `greenhouse/${greenhouse}`;
     const s = find(u);
     if (s) return `${u.hostname}/${s.id}`;
+    if (/(^|\.)jobvite\.com$/.test(u.hostname) && u.searchParams.get("j")) return `jobs.jobvite.com/${u.searchParams.get("j").toLowerCase()}`;
     const icims = /\.icims\.com$/.test(u.hostname) && u.pathname.match(/\/jobs\/(\d+)/)?.[1];
     if (icims) return `${u.hostname}/${icims}`;
     return u.hostname + u.pathname.replace(/\/(apply|application|confirmation|thanks|thank-you)(\/.*)?$/i, "").replace(/\/+$/, "").toLowerCase();

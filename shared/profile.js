@@ -769,8 +769,9 @@
     if (!pay?.min || pay.period !== "year" || pay.currency !== "USD") return undefined;
     const raw = String(f.label || "") + " " + (f.desc || "");
     if (/\b(current|currently|previous|prior|last|past|history|present|ending|starting salary|bonus|commission|equity|make|earn(ing|ed)?)\b/.test(L)) return undefined;
-    if (/[€£¥₹]|\b(eur|euros?|gbp|pounds?|cad|aud|inr|pln|chf|sek|nok|dkk|brl|mxn|sgd|gross|net)\b/i.test(raw) || /\b(hour|hourly|per hour|monthly|month|daily|day rate|weekly|bi ?weekly)\b/.test(L)) return undefined;
-    if (["radio", "dropdown"].includes(f.type)) return /\b(type|period|frequency|basis|per|unit|interval)\b/.test(L) ? { steps: [["Annual", "Annually", "Yearly", "Per Year", "Year", "Salary", "Salaried"]], what: "pay period" } : undefined;
+    const asksPeriod = ["radio", "dropdown"].includes(f.type) && /\b(annual(ly)?|yearly|salary|salaried)\b/.test(L) && /\bor\b|\b(type|period|basis)\b/.test(L);
+    if (/[€£¥₹]|\b(eur|euros?|gbp|pounds?|cad|aud|inr|pln|chf|sek|nok|dkk|brl|mxn|sgd|gross|net)\b/i.test(raw) || (!asksPeriod && /\b(hour|hourly|per hour|monthly|month|daily|day rate|weekly|bi ?weekly)\b/.test(L))) return undefined;
+    if (["radio", "dropdown"].includes(f.type)) return /\b(type|period|frequency|basis|per|unit|interval|annually|yearly)\b/.test(L) ? { steps: [["Annual", "Annually", "Yearly", "Per Year", "Year", "Salary", "Salaried"]], what: "pay period" } : undefined;
     if (!["text", "textarea"].includes(f.type)) return undefined;
     if (/\b(max|maximum|up to|high|highest|upper)\b/.test(L)) return pay.max ? String(pay.max) : undefined;
     // A question in words gets words; a pay box gets digits, which number-only boxes accept.
@@ -942,6 +943,8 @@
     const key = STATE_ABBR[t] ? t : Object.keys(STATE_ABBR).find((k) => STATE_ABBR[k].toLowerCase() === t) || "";
     return key.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()).replace(/\bOf\b/g, "of");
   }
+  // Both ways a list may write a state: ["Texas", "TX"].
+  AAF.stateNames = (s) => { const full = stateFullName(s); return full ? [full, STATE_ABBR[norm(full)]] : []; };
   const REGION = /^(the )?(americas|north america|na|amer|emea|apac|asia pacific|latam|latin america|europe|asia|africa|middle east|oceania|us (and|&) canada|united states (and|&) canada|north and south america)$/;
   function placeLevel(texts, p) {
     const ts = (texts || []).map((t) => norm(String(t || ""))).filter((t) => t && !/^(other|none|prefer not|select)/.test(t));
@@ -1582,7 +1585,8 @@
       const isFollow = (x) => { const n = norm(x.label || ""); const xs = norm(x.section || ""); return YES_FOLLOW.test(n) || REFERRER_Q.test(n) || /^if\b/.test(n) || /^if\b/.test(xs) || (!!sec && xs === sec); };
       const parent = isReferrer
         ? above.find((x) => REFERRED_Q.test(norm(x.label || "")) && !REFERRER_Q.test(norm(x.label || "")))
-        : above.find((x) => ["radio", "dropdown", "checkgroup", "checkbox"].includes(x.type) && !isFollow(x));
+        : above[0] && ["text", "textarea"].includes(above[0].type) && !isFollow(above[0]) && /^(no|none|n a)$/.test(norm(above[0].v || "")) ? above[0] // a written "No" right above it
+          : above.find((x) => ["radio", "dropdown", "checkgroup", "checkbox"].includes(x.type) && !isFollow(x));
       const pv = norm(parent?.v || "");
       const said = !parent ? "" : /^(no|none|n a|not applicable|never|i (have|am|was|do|did) not|i have never|i was never|i m not)\b/.test(pv) ? "no" : /^(yes|i (have|am|was|do|did))\b/.test(pv) ? "yes" : "";
       const what = isReferrer ? "referrer follow-up" : "follow-up to a yes answer";
@@ -1591,7 +1595,7 @@
       const where = parent ? `the ${isReferrer ? "referral question" : "question"} above ("${parent.label.slice(0, 60)}") is "${parent.v || "(not answered yet)"}"` : `no ${isReferrer ? "referral question" : "question"} above it on this form`;
       if (said === "no") {
         // Optional, any type: left blank, as before (iCIMS's optional clearance level / service date dropdowns).
-        if (!f.required) { say(`${where} -> doesn't apply; optional, left blank`); return SKIP; }
+        if (!f.required || f.type === "date") { say(`${where} -> doesn't apply, left blank`); return SKIP; }
         if (f.type === "text" || f.type === "textarea") {
           say(`${where} -> doesn't apply; "N/A" (required, blue)`);
           return FIX("N/A");
@@ -1661,6 +1665,8 @@
         dbg("question for minors (" + (/work permit|working papers/.test(L) ? "work permit" : "under 18") + ", not work authorization): " + (adult ? "you are 18 or older (your profile) -> " + (exact ? '"' + exact + '", the reply it asks for' : "N/A") + " (blue)" : "18 or older is not Yes in your profile, left for you") + ": " + f.label.slice(0, 80));
       }
       if (!adult) return NEEDS;
+      // "Are you under 18?" itself, not a question that follows from it.
+      if (!exact && /^are you (currently |presently )?(under|younger than)\b/.test(L)) return ruled("minors", FIX("No"));
       return ruled("minors", FIX(exact || "N/A"));
     }
     if (NDA_Q.test(L) && ["text", "textarea", "radio", "dropdown", "checkgroup"].includes(f.type)) {
@@ -1795,7 +1801,7 @@
       const steps = WORDS[pref] || [[pref]];
       return FIX(f.type === "text" ? pref : { steps, what: "employment type" });
     }
-    if (!globalThis.AAF_QUESTION_RULES?.RELATIONSHIP_Q.test(L) && /\b(side (business(es)?|hustles?|projects? for (pay|compensation))|outside (business(es)?|employment|activities|interests|work)|board (positions?|seats?|memberships?|of directors)|other (employment|business(es)?|commitments|jobs?)|second(ary)? (job|employment)|moonlighting|consulting (engagements?|work|arrangements?)|academic commitments?|advisory (roles?|positions?)|financial interests?)\b/.test(L) &&
+    if (!globalThis.AAF_QUESTION_RULES?.RELATIONSHIP_Q.test(L) && !/\b(sponsor\w*|visas?|work authori[sz]ation)\b/.test(L) && /\b(side (business(es)?|hustles?|projects? for (pay|compensation))|outside (business(es)?|employment|activities|interests|work)|board (positions?|seats?|memberships?|of directors)|other (employment|business(es)?|commitments|jobs?)|second(ary)? (job|employment)|moonlighting|consulting (engagements?|work|arrangements?)|academic commitments?|advisory (roles?|positions?)|financial interests?)\b/.test(L) &&
       /\b(currently|while|during|engaged|involved|hold|have|any|disclose|provide details)\b/.test(L)) {
       if (!namedLogged.has("disclose|" + f.label)) {
         namedLogged.add("disclose|" + f.label);
@@ -2057,6 +2063,19 @@
       return NEEDS;
     }
 
+    // A name box with "Today's date" right after it is a signature line, whatever it's called (Jobvite's and Lever's self-ID
+    // forms: "Your Name", "Name"). The date alone signs nothing.
+    if (f.type === "text" && /^(your |full |your full |print(ed)? |applicants? )?name$/.test(L)) {
+      const all = ctx.fieldValues?.() || [], after = all[all.findIndex((x) => x.c === f.c) + 1];
+      if (after && after.c !== f.c && ["text", "date"].includes(after.type) && /^(todays |today s |current )?date( signed)?$|^date of signature$|^signature date$/.test(norm(after.label || ""))) {
+        if (!namedLogged.has("sig|" + f.nid + f.label)) {
+          namedLogged.add("sig|" + f.nid + f.label);
+          dbg(`signature line (a name with today's date): left for you, never filled: ${f.label.slice(0, 80)}`);
+        }
+        return NEEDS;
+      }
+    }
+
     // SMS / text-message consent as a dropdown or radio ("Do you agree to HMSY communicating to you via SMS
     // Text Message ...?"): an opt-in, never answered for you (checkboxes: the consent rule skips them too).
     // Answered only from the applicant's own saved choice (Jobzeta profile, "Can employers text you").
@@ -2132,7 +2151,7 @@
     // A plain preferred-name text field ("Preferred Name", "What is your preferred first name?", "What
     // name do you go by?"). "Preferred last name" is not this: it falls to the last-name rule.
     if (f.type === "text" && /\bpreferred (first )?name\b|name (do )?you go by|\bnickname\b/.test(L) && !/last name|surname|family name/.test(L))
-      return p.preferredName || SKIP;
+      return p.preferredName || (f.required && p.firstName ? FIX(p.firstName) : SKIP); // required and not set: the name you go by is your first name
     if (S(/preferred name|middle name|suffix|prefix|salutation|phone extension|employee id|address line 3|\bcounty\b/)) return SKIP;
     // Someone else's name (an emergency contact, a reference, the employee who referred you, a manager): never yours.
     if (/\bname\b/.test(LP || L) && /\b(emergency|reference|references|referee|referr\w*|manager|supervisor|parent|guardian|spouse|partner s|recruiter|contact person|employee who|interviewer|signatory)\b/.test(LP || L) && L.length <= 80) {
@@ -2354,6 +2373,7 @@
       if (["dropdown", "radio", "checkgroup"].includes(f.type) || f.kind === "autocomplete")
         return FIX({ steps: names.map((m) => [m]), search, exact: true, near: list, what });
       if (["text", "textarea"].includes(f.type) && !extraOffices) {
+        if (AAF.namesOtherPlaces(f.label, p.city)) return f.required ? NEEDS : SKIP;
         if (!namedLogged.has("locpref|" + f.label)) {
           namedLogged.add("locpref|" + f.label);
           dbg(`location preference: "${names[0] || search}" (your first accepted location in your profile, blue): ${f.label.slice(0, 80)}`);
@@ -2478,11 +2498,16 @@
       }
       return v ? FIX(v) : f.required ? NEEDS : SKIP; // blue: derived from your settings, double-check it
     }
+    // The degree's subject asked on its own, outside an education block ("Degree Major, if any", "Field of study").
+    if (["text", "textarea"].includes(f.type) && /^(what (is|was) your )?(college |degree |university )?(major|field of study|area of study)( if any| if applicable)?$/.test(L)) {
+      const field = (p.education || []).find((x) => String(x.field || "").trim())?.field;
+      if (field) return FIX(field);
+    }
     // One field for the whole address, only when the form doesn't split it into line / city / zip.
     if (/^(current |home |permanent |residential )?(mailing |street |home )?address$/.test(L) && ["text", "textarea"].includes(f.type) && !ctx.splitAddress)
       return fullAddress(p) || undefined;
     // iCIMS: "Address" / "Address 2" next to City / Zip fields.
-    if (f.type === "text" && ctx.splitAddress && /^(street )?address( 1)?$/.test(L)) return p.address1;
+    if (f.type === "text" && ctx.splitAddress && /^(street |home |mailing |current )?address( 1)?$|^address including (apartment|apt|unit|suite)\b/.test(L)) return /including/.test(L) ? [p.address1, p.address2].filter(Boolean).join(", ") : p.address1;
     if (f.type === "text" && /^address 2$/.test(L)) return p.address2 || "";
     // Not a yes / no question that names a city ("Do you currently live in New York City?" got the home city).
     // A plain "City" box: part of a street address (the form has address line / zip fields) = your address city; on its
@@ -2779,7 +2804,7 @@
     if (!openP && !notLinkAsk && M(/github/)) return p.github;
     // Portfolio / website: your website, else GitHub as the substitute (blue), but never a link another field on this
     // form already holds or has its own field for (Vantora: "Portfolio" got GitHub next to "GitHub URL").
-    if (!openP && !notLinkAsk && (M(/personal website/) || (L.length <= 70 && f.type !== "radio" && f.type !== "dropdown" && PORTFOLIO_LINK.test(L)) || /^(other |personal )?website( url| link)?$/.test(L))) {
+    if (!openP && !notLinkAsk && (M(/personal website/) || (L.length <= 70 && f.type !== "radio" && f.type !== "dropdown" && PORTFOLIO_LINK.test(L)) || /^(other |personal )?website( url| link)?$|^website (or |and )?blog( or| and)? portfolio( url| link)?$/.test(L))) {
       const { url, shown, ownField } = linkUse();
       const why = [];
       let v = "", from = "";

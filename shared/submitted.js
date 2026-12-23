@@ -43,7 +43,7 @@
   const poll = () => (timer ||= setInterval(check, 1500));
   const NOT_SUBMIT = /^(next|continue|save\b.*|back|previous|search|cancel|upload|attach|remove|add\b.*|delete|edit|log ?in|sign ?in|sign ?up|create (an )?account|close)$/;
   function arm(el) {
-    const b = el?.closest?.('button, input[type="submit"], [role="button"]');
+    const b = el?.closest?.('button, input[type="submit"], input[type="button"], [role="button"]');
     if (!filled || AAF.filling || !AAF.adapter.isFormPage() || (b && NOT_SUBMIT.test(norm(b.innerText || b.value || "")))) return;
     put({ at: Date.now(), doc: docId, had: confirmations() });
     poll();

@@ -261,6 +261,7 @@
         const t = (el.type || "").toLowerCase();
         if (["hidden", "submit", "button", "image", "reset"].includes(t)) return false;
         if (cfg.ignoreSel && el.matches(cfg.ignoreSel)) return false; // a widget's own parts (iCIMS dropdown search box)
+        if (el.type === "text" && /\bleave (this )?(field |box )?(blank|empty)\b/i.test(el.labels?.[0]?.textContent || el.getAttribute("aria-label") || "")) return false; // a trap for bots, never pointed out
         // react-select's required-input shim. Not a radio / checkbox hidden from screen readers inside a visible
         // role=radio|checkbox wrapper (Workable: div[role=radio] > label > input[aria-hidden]): the wrapper is the control.
         const styledChoice = (t === "radio" || t === "checkbox") && visible(el.closest('[role="radio"], [role="checkbox"]'));
@@ -308,6 +309,8 @@
     // no other control and at most one question label (cfg.labelSel), is their question. A lone consent box never
     // joins another question's.
     function checkboxGroupOf(el) {
+      const own = cfg.checkboxGroup?.(el);
+      if (own) return own;
       if (!cfg.labelSel) return null; // only where question labels can be told apart (Gem, Lever)
       for (let a = el.parentElement, i = 0; a && a !== document.body && i < 6; i++, a = a.parentElement) {
         if (a.querySelector('select, textarea, input:not([type="checkbox"]):not([type="hidden"])') || (cfg.labelSel && a.querySelectorAll(cfg.labelSel).length >= 2)) return null;
@@ -322,7 +325,7 @@
       const byKey = new Map();
       for (const el of ctrls) {
         let k = el;
-        if (el.type === "radio" || el.type === "checkbox") k = el.closest("fieldset") || (el.name ? "name:" + el.name : (el.type === "radio" ? radioGroupOf(el) : checkboxGroupOf(el)) || el);
+        if (el.type === "radio" || el.type === "checkbox") k = el.closest("fieldset") || (el.type === "checkbox" && cfg.checkboxGroup?.(el)) || (el.name ? "name:" + el.name : (el.type === "radio" ? radioGroupOf(el) : checkboxGroupOf(el)) || el);
         else if (isToggleBtn(el)) k = el.parentElement;
         if (!byKey.has(k)) {
           byKey.set(k, []);
@@ -343,6 +346,7 @@
       // "Start Date" MM / YYYY boxes).
       const g0 = group[0];
       const selfLabelled = !!g0.getAttribute("aria-label") || (!!g0.id && !!document.querySelector(`label[for="${CSS.escape(g0.id)}"]`));
+      if (group.length === 1 && cfg.standsAlone?.(g0)) return g0;
       if (group.length === 1 && selfLabelled && others.some((o) => g0.parentElement?.contains(o))) return g0;
       let best = group[0].parentElement;
       for (let el = best, i = 0; el && el !== document.body && i < 8; i++, el = el.parentElement) {
@@ -507,9 +511,9 @@
       const label = rawLabel.replace(/[*✱]/g, "").replace(/\s+/g, " ").trim();
       const id = (isToggleBtn(ctrl0) ? "" : ctrl0.id || ctrl0.name) || "";
       const required =
-        /[*✱]/.test(rawLabel) ||
+        /[*✱]|\(\s*required\s*\)/i.test(rawLabel) ||
         group.some((el) => el.required || el.getAttribute("aria-required") === "true") ||
-        (!!cfg.requiredSel && !!c.querySelector(cfg.requiredSel));
+        (!!cfg.requiredSel && [...c.querySelectorAll(cfg.requiredSel)].some((el) => visible(el) || el.matches("input, select, textarea")));
       const f = { c, id, label, nl: norm(label), nid: norm(id), type, ctrl, kind, required, group, section: info?.section || eduCard || "" };
       const desc = descOf(c, label, group);
       if (desc) f.desc = desc;
@@ -1840,6 +1844,8 @@
     // and dates stay as the form has them (`notMine`); the school's own fields take the entry with that school's name.
     const HISTORY = /\b(work|employment|education|references?)[-_ ]?(history|experience|entry|list)?[-_ ]?(group|item|entry|block|record)\b|\b(work|employment|education)-?(history|experience)\b/i;
     const HISTORY_NAME = { work: /\b(company|employer)( name)?\b/, education: /\b(school|university|college|institution)( name)?\b/, reference: /\breference|^(full |first )?name\b/ };
+    const WORK_OWN = /\b(company|employer|position|title|role|responsibilities|description|start|end|from|to|location|city|state|currently work\w*|still work\w*)\b/;
+    const inBlockName = (el, fields) => fields.find((x) => x.type === "text" && el.contains(x.c) && HISTORY_NAME.work.test(x.nl) && !/\b(website|phone|address)\b/.test(x.nl));
     function markHistory(fields) {
       if (cfg.eduBlocks || cfg.repeatables) return;
       const seen = { work: [], education: [], reference: [] };
@@ -1856,7 +1862,22 @@
           break;
         }
         if (!f.history) continue;
-        const own = f.history.kind === "education" && (cfg.isEduField?.(f) || /^(did|have) you graduate/.test(f.nl));
+        const named = f.history.kind === "work" && inBlockName(f.history.el, fields);
+        // A job block the resume parse left empty takes your own jobs in order. One that shows an employer keeps what it
+        // says; its blanks are filled when that employer is one of yours.
+        const shows = named ? norm(named.ctrl.value) : "";
+        const known = shows ? (AAF.experiencesByRecency?.(AAF.state?.profile || {}) || []).filter((r) => norm(r.x.company || "") === shows) : [];
+        if (known.length === 1 && !isFilled(f) && WORK_OWN.test(f.nl) && !/\b(phone|website|address|email|supervisor)\b/.test(f.nl)) {
+          f.workBlock = true;
+          f.workIdx = (AAF.experiencesByRecency(AAF.state.profile)).findIndex((r) => r.x === known[0].x);
+          continue;
+        }
+        if (named && !shows && f.history.kind === "work" && WORK_OWN.test(f.nl) && !/\b(phone|website|address|email|supervisor)\b/.test(f.nl)) {
+          f.workBlock = true;
+          f.workIdx = f.history.n;
+          continue;
+        }
+        const own = f.history.kind === "education" && (cfg.isEduField?.(f) || /^(did|have) you graduate/.test(f.nl) || /\b(area|course) of study\b/.test(f.nl));
         if (!own) f.notMine = true;
         else f.eduBlock = true;
       }
@@ -2492,7 +2513,9 @@
       input.files = dt.files;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
-      const ok = !!(await waitFor(() => leaving || uploaded(), 5000));
+      // A plain form keeps the file in its input and shows it there: no upload to wait for.
+      const set = Date.now();
+      const ok = !!(await waitFor(() => leaving || uploaded() || (Date.now() - set > 2000 && input.isConnected && input.files.length > 0 && visible(input)), 5000));
       // A portal that may still reload right after showing the file (iCIMS tenants differ): a short wait for it.
       if (ok && !leaving && cfg.reloadGrace) await waitFor(() => leaving, cfg.reloadGrace);
       removeEventListener("beforeunload", onLeave);
@@ -2525,7 +2548,7 @@
         }
         return false;
       };
-      const input = [...document.querySelectorAll('input[type="file"]')].find((i) => !cfg.skipFile?.(i) && asks(i));
+      const input = [...document.querySelectorAll('input[type="file"]')].find((i) => (!cfg.skipFile?.(i) || /cover/i.test(`${i.id} ${i.name}`)) && asks(i));
       if (!input || input.files?.length) return false;
       const box = input.closest(cfg.fileBoxSel) || input.parentElement;
       if (AAF.uploadedFiles(box).length) return false;
@@ -2638,7 +2661,7 @@
         const steps = degreeStepsOf(x);
         return steps.length ? { degreeSteps: steps } : undefined;
       }
-      if (/discipline|field of study|major/.test(f.nl)) return AAF.fieldOfStudyValue(x);
+      if (/discipline|(field|area|course|program) of study|\bmajor\b|\bconcentration\b/.test(f.nl)) return AAF.fieldOfStudyValue(x);
       if (/gpa/.test(f.nl)) return x.gpa || undefined; // blank = left for you (yellow), not a blank fill
       // "Graduated?" (yes / no): not yet when the entry ends in the future (the expected graduation date for
       // the entry ending that year).
@@ -2674,7 +2697,7 @@
         const steps = degreeStepsOf(x);
         return steps.length ? { degreeSteps: steps } : undefined;
       }
-      if (/discipline|field of study|major/.test(L)) return AAF.fieldOfStudyValue(x);
+      if (/discipline|(field|area|course|program) of study|\bmajor\b/.test(L)) return AAF.fieldOfStudyValue(x);
       if (/gpa/.test(L)) return x.gpa || undefined;
       // The part from the label's last word first (iCIMS "Graduation Date (Month / Day / Year) - Day": the hint names all
       // three parts, so Month and Day got "2027"), else the control / date title as before.
@@ -2695,8 +2718,11 @@
         if (yearOnly) return String(x.startYear);
         return mo ? AAF.gradText(f, { expectedGraduation: `${String(mo).padStart(2, "0")}/01/${x.startYear}` }) : undefined;
       }
+      if (WHOLE_DATE(f) && /end|graduat|completion/.test(L)) { const m = monthNum(x.endMonth); return m && x.endYear ? `${String(m).padStart(2, "0")}/${x.endYear}` : undefined; }
       if (/end|graduat|completion/.test(L)) {
         // End: the expected graduation date (its year when the entry has no end year).
+        const own = !x.inProgress && x.endYear && monthNum(x.endMonth) ? `${String(monthNum(x.endMonth)).padStart(2, "0")}/01/${x.endYear}` : "";
+        if (own && !p.expectedGraduation) p = { ...p, expectedGraduation: own }; // finished: the date on the resume
         const d = parseDate(p.expectedGraduation);
         if (isYear) return x.endYear || d.year || undefined;
         if (isMonth) return d.month && (!x.endYear || String(d.year) === String(x.endYear)) ? monthAlts(d.month) : undefined;
@@ -2825,12 +2851,17 @@
 
     // Experiences in your order with the current one first ("Most recent company").
     const STILL_WORK = /\b(still|currently) work\w*|\bwork here\b|\bcurrent(ly)? (employed|working)\b/;
+    // A text box whose own hint is a month and a year ("MM/YYYY", Paylocity): the whole date, not its month.
+    const WHOLE_DATE = (f) => f.type === "text" && /^\s*mm\s*[\/.-]\s*yyyy\s*$/i.test(f.ctrl?.getAttribute?.("placeholder") || "");
     function workValue(f, x) {
       const L = `${f.nl} ${datePart(f)}`;
       if (STILL_WORK.test(f.nl)) return f.type === "checkbox" ? { checked: !!x.current } : [x.current ? "Yes" : "No"];
       if (/\b(company|employer|organi[sz]ation)\b/.test(f.nl)) return x.company || undefined;
       if (/\b(role|title|position)\b/.test(f.nl)) return x.title || undefined;
       if (/\blocation\b/.test(f.nl)) return x.location || undefined;
+      const [, town, st] = String(x.location || "").match(/^([^,]+),\s*([^,]+)$/) || [];
+      if (/^city\b/.test(f.nl)) return town || undefined;
+      if (/^state\b/.test(f.nl)) return st ? [st, ...(AAF.stateNames?.(st) || [])] : undefined;
       if (/\b(description|responsibilities)\b/.test(f.nl)) return x.description || undefined;
       const start = /\b(start|from)\b/.test(L);
       const end = /\b(end|to|until)\b/.test(L);
@@ -2838,6 +2869,7 @@
       if (end && !start && x.current) return null; // a current job has no end date
       const m = monthNum(start ? x.startMonth : x.endMonth);
       const y = start ? x.startYear : x.endYear;
+      if (WHOLE_DATE(f)) return y && m ? `${String(m).padStart(2, "0")}/${y}` : undefined; // one box for month and year
       if (/\bmonth\b/.test(L)) return monthAlts(m);
       if (/\byear\b/.test(L)) return y || undefined;
       if (f.type === "date") return y ? { month: m, year: y } : undefined;

@@ -88,7 +88,7 @@
   // read-only.
   const SUBMIT_TEXT = /^(submit|apply|apply now|submit application|submit your application|send application|submit profile|finish|complete application)$/i;
   function isSubmitControl(el) {
-    const b = el?.closest?.('button, input[type="submit"], [role="button"]');
+    const b = el?.closest?.('button, input[type="submit"], input[type="button"], [role="button"]');
     if (!b || AAF.isOwnUI?.(b)) return false;
     if (b.matches('button[type="submit"], input[type="submit"]')) return true;
     return SUBMIT_TEXT.test(norm(b.innerText || b.value || ""));

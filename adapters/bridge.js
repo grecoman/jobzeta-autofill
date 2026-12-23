@@ -10,7 +10,7 @@
   const FIELDS = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=search]), select, textarea";
   const PLACEHOLDER = /^(please )?(select|choose|search|type)\b.{0,30}$|^[-–. ]*$/i;
   // Never fields of ours: passwords (accounts are the applicant's to create), honeypots, cookie banners, captchas.
-  const IGNORE = ['input[type="password"]', '[name^="hp_"]', '[id^="hp_"]', '[id^="ot-"]', "#onetrust-consent-sdk *", '[id*="recaptcha"]', '[name*="captcha"]', '[name="cf-turnstile-response"]'].join(", ");
+  const IGNORE = ['input[type="password"]', '[name^="hp_"]', '[id^="hp_"]', '[name*="honeypot" i]', '[id*="honeypot" i]', '[aria-label*="leave this field blank" i]', '[id^="ot-"]', "#onetrust-consent-sdk *", '[id*="recaptcha"]', '[name*="captcha"]', '[name="cf-turnstile-response"]'].join(", ");
   const OPTIONS = '[role="option"], .oj-listbox-result-label, .sapMSelectList li, .sapMComboBoxList li, .pl-select__option, .fab-MenuOption, .fab-Select__option, .ant-select-item-option, .rw-list-option';
 
   // name, host, Autograph's adapter (when it has one), and settings for shared/form.js.
@@ -35,7 +35,9 @@
 
   function makeSite(site) {
     const ag = (site.ag && globalThis[`AG_ADAPTER_${site.ag}`]) || {};
-    const usable = (el) => !el.matches(IGNORE) && !ag.isExcluded?.(el);
+    // A trap for bots says so in its label ("Please leave this field blank", BambooHR).
+    const isTrap = (el) => /\bleave (this )?(field |box )?(blank|empty)\b/i.test(text(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) || text(el.closest("label")));
+    const usable = (el) => !el.matches(IGNORE) && !isTrap(el) && !ag.isExcluded?.(el);
 
     // The application's root: the <form> with the most visible fields when it holds most of them, else the whole page.
     function formRoot() {
@@ -44,12 +46,23 @@
       return best && best[1] >= Math.max(2, all.length * 0.6) ? best[0] : document.querySelector("main") || document.body;
     }
     // An application form, not a job search page: a resume input or an email box, plus another field.
-    function hasForm() {
+    let formAt = ""; // where this page showed one: its later steps may have neither box (Paylocity's screening questions)
+    const hasForm = () => {
+      const at = location.host + location.pathname;
+      if (firstStep()) return !!(formAt = at);
+      return formAt === at && [...document.querySelectorAll(`${FIELDS}, [role="combobox"]`)].some((el) => visible(el) && usable(el) && !el.closest("header, nav, footer, [role=search]"));
+    };
+    function firstStep() {
       const all = [...document.querySelectorAll(FIELDS)].filter(usable);
       if (window.top !== window && all.filter(visible).length < 4) return false; // a small widget in a frame
       const says = (el) => `${el.type} ${el.name} ${el.id} ${el.autocomplete} ${el.getAttribute("aria-label") || ""}`;
-      return all.length >= 2 && all.some((el) => el.type === "file" || /e-?mail/i.test(says(el)));
+      // On screen, too: JazzHR keeps its whole form in the page, hidden, until its Apply button is pressed.
+      const shown = (el) => all.some((x) => (el.form || document).contains(x) && visible(x));
+      return all.length >= 2 && all.some((el) => (el.type === "file" || /e-?mail/i.test(says(el))) && shown(el));
     }
+
+    // JazzHR names every checkbox of a question on its own: the question's wrapper holds them together.
+    const checkboxGroup = (el) => { const w = site.name === "jazzhr" && el.closest(".resumator-field-wrapper, .form-group"); return w && w.querySelectorAll('input[type="checkbox"]').length > 1 && w.querySelector(".resumator-label, .control-label") ? w : null; };
 
     // A phone's own country picker: an unlabelled dropdown right beside the phone box (Dayforce).
     const isDialPicker = (el) => {
@@ -66,10 +79,14 @@
       if (ctrl.type === "radio") {
         // A radio group that carries no name of its own: the question is the text just before it (Paylocity).
         const group = ctrl.closest('[role="radiogroup"]');
-        const q = group && !group.getAttribute("aria-label") && !group.getAttribute("aria-labelledby") ? text(group.previousElementSibling) : "";
+        const q = group && !group.getAttribute("aria-label") && !group.getAttribute("aria-labelledby") ? text(group.previousElementSibling) : text(ctrl.closest(".multi-question")?.querySelector("p"));
         return q ? { label: q } : null;
       }
+      if (ctrl.type === "checkbox" && checkboxGroup(ctrl)) return { label: text(checkboxGroup(ctrl).querySelector(".resumator-label, .control-label")) };
       if (["checkbox", "file"].includes(ctrl.type)) return null;
+      // Paylocity writes "(required)" beside a screening question's label, not in it.
+      const asked = text(ctrl.closest(".text-question")?.querySelector("p"));
+      if (asked) return { label: asked };
       // The top of a pay range has no label, only a name (Paylocity: maximumDesiredSalary).
       if (/^max(imum)?(desired)?(salary|pay)/i.test(ctrl.dataset?.for || "")) return { label: "Maximum desired salary" };
       if (boxOf(ctrl)) return { label: text(document.querySelector(`label[for="${CSS.escape(ctrl.id)}"] > span`)) };
@@ -183,10 +200,19 @@
     async function setDate(f, v) {
       const m = String(v?.value ?? v).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       if (!m) return null;
+      const [mm, dd] = /^dd/i.test(f.ctrl.placeholder) ? [m[2], m[1]] : [m[1], m[2]];
       f.ctrl.focus();
       f.ctrl.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-      if (!(await waitFor(() => f.ctrl.type === "date", 400))) return null;
-      AAF.nativeSet(f.ctrl, `${m[3]}-${m[1]}-${m[2]}`);
+      if (!(await waitFor(() => f.ctrl.type === "date", 400))) {
+        // A box that formats as you type (BambooHR) garbles a value set in pieces: entered at once, as typing does.
+        f.ctrl.select?.();
+        document.execCommand("insertText", false, m[0]);
+        await sleep(80);
+        f.ctrl.blur();
+        await sleep(120);
+        return f.ctrl.value === m[0] || null;
+      }
+      AAF.nativeSet(f.ctrl, `${m[3]}-${mm}-${dd}`);
       for (const e of ["input", "change"]) f.ctrl.dispatchEvent(new Event(e, { bubbles: true }));
       await sleep(150);
       f.ctrl.blur();
@@ -205,19 +231,25 @@
       fieldInfo,
       customSelect,
       ignoreSel: IGNORE,
+      checkboxGroup,
+      // Breezy puts its boxes side by side with only a heading before each: every box is its own.
+      standsAlone: (el) => site.name === "breezy" && !el.matches("[type=radio], [type=checkbox], [type=file]"),
       isEduField: (f) => f.type !== "file" && (AAF.EDU_LABEL.test(f.nl) || !!globalThis.AAF_QUESTION_RULES?.eduFixedLabel(f.label)),
       isAutocomplete: (el) => el.matches('input[aria-autocomplete="list"]:not([role="combobox"])'),
-      requiredSel: '.required, [class*="required"], [class*="asterisk"]',
+      // Not Angular's ng-valid-required / ng-invalid-required, which optional boxes carry too (Jobvite).
+      requiredSel: '.required, [class*="-required"]:not([class*="ng-"]), [class*="_required"], [class*="asterisk"]',
       fileBoxSel: '[class*="upload"], [class*="attachment"], [class*="resume"], fieldset, .form-group',
       skipFile: (el) => (site.skipFile && el.matches(site.skipFile)) || /cover|photo|avatar|video/i.test(`${el.id} ${el.name}`),
+      // JazzHR shows "Attach resume or Paste resume" until one is pressed: opened, so the attached file's name shows.
+      beforeUpload: () => { if (site.name === "jazzhr") document.querySelector("#resumator-choose-upload")?.click(); },
       keepPrefilled: true,
       plainLocationFallback: true,
       jobMeta: () => ({ role: text(document.querySelector("h1")) }),
     });
     const { setField, currentValue } = adapter;
-    const isDate = (f) => f.type === "text" && /^mm\/dd\/yyyy$/i.test(f.ctrl?.placeholder || "");
+    const isDate = (f) => f.type === "text" && /^(mm\/dd|dd\/mm)\/yyyy$/i.test(f.ctrl?.placeholder || "");
     adapter.setField = async (f, v) => (isDate(f) ? (await setDate(f, v)) ?? setField(f, v) : setField(f, v));
-    adapter.currentValue = (f) => { const v = currentValue(f); const m = isDate(f) && String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[2]}/${m[3]}/${m[1]}` : v; };
+    adapter.currentValue = (f) => { const v = currentValue(f); const m = isDate(f) && String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? (/^dd/i.test(f.ctrl.placeholder) ? `${m[3]}/${m[2]}/${m[1]}` : `${m[2]}/${m[3]}/${m[1]}`) : v; };
     return adapter;
   }
 
