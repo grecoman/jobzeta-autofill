@@ -17,7 +17,7 @@ const form = `<!doctype html><meta charset="utf-8"><title>Example Company</title
   const marks = (p) => p.evaluate(() => { const at = (id) => ({ c: document.getElementById(id) }); AAF.mark(at("why"), "needs"); AAF.mark(at("notice"), "review"); });
 
   let p = await open(form, 1280, 800); await panels(p); await marks(p);
-  await p.evaluate(() => AAF_DONE_TOAST({ filled: 11, needs: 1, blue: 1 }, { local: true })); await save(p, path.join(out, "1-filled.png"));
+  await p.evaluate(() => AAF_DONE_TOAST({ filled: 11, needs: 1, blue: 1 }, { onShow: AAF.showNeeds })); await save(p, path.join(out, "1-filled.png"));
   p = await open(form.replace("Sam Example<", "<").replace("sam@example.com", "").replace("Sam-Example-Resume-Data-Analyst.pdf", "").replace("In two weeks", ""), 1280, 800); await panels(p); await p.evaluate(() => AAF.showButton(true)); await save(p, path.join(out, "2-button.png"));
   const words = `<h2 style="margin:0;font-weight:600;letter-spacing:-.045em;line-height:1.02;color:#4b8b6b">Stop retyping your<b style="display:block;font-weight:700;color:#0b7442">resume into forms.</b></h2>`;
   p = await open(`<!doctype html><meta charset="utf-8"><body style="margin:0;height:280px;position:relative;overflow:hidden;background:#fff;font-family:${FONT.replaceAll('"', "'")}">${hills("height:150px")}<div style="position:relative;padding:34px 30px;font-size:26px"><img src="${icon}" width="52" height="52" alt="" style="display:block;margin-bottom:18px"><div style="font-size:25px">${words}</div></div>`, 440, 280); await save(p, path.join(out, "tile-440x280.png"));
@@ -27,11 +27,11 @@ const form = `<!doctype html><meta charset="utf-8"><title>Example Company</title
     const show = async (name, fn, width = 760, height = 460) => { const p = await open(form, width, height); await panels(p); await p.evaluate(fn); await save(p, path.join(states, name + ".png")); };
     await show("progress", () => AAF_PROGRESS_PANEL({ step: "Looking for follow-up questions" }));
     await show("progress-note", () => AAF_PROGRESS_PANEL({ step: "Questions 4/12", note: "Paused. Come back to this tab to go on." }));
-    await show("everything", () => AAF_DONE_TOAST({ filled: 14, kept: 2, needs: 3, blue: 2, optional: 4, honesty: 1, traps: 1, note: "Used your standard resume: this job isn't in your saved jobs on Jobzeta.", action: "Add to my profile" }, { local: true, onAction() {} }));
-    await show("clean", () => AAF_DONE_TOAST({ filled: 16 }, { local: true }));
-    await show("stopped", () => AAF_DONE_TOAST({ filled: 1, stopped: true }, { local: true }));
-    await show("nothing", () => AAF_DONE_TOAST({ filled: 0 }, { local: true }));
-    await show("narrow", () => AAF_DONE_TOAST({ filled: 9, needs: 2, action: "Add to my profile" }, { local: true, onAction() {} }), 320, 520);
+    await show("everything", () => AAF_DONE_TOAST({ filled: 14, kept: 2, needs: 3, blue: 2, optional: 4, honesty: 1, traps: 1, note: "Used your standard resume: this job isn't in your saved jobs on Jobzeta.", action: "Add to my profile" }, { onShow: AAF.showNeeds, onAction() {} }));
+    await show("clean", () => AAF_DONE_TOAST({ filled: 16 }, { onShow: AAF.showNeeds }));
+    await show("stopped", () => AAF_DONE_TOAST({ filled: 1, stopped: true }, { onShow: AAF.showNeeds }));
+    await show("nothing", () => AAF_DONE_TOAST({ filled: 0 }, { onShow: AAF.showNeeds }));
+    await show("narrow", () => AAF_DONE_TOAST({ filled: 9, needs: 2, action: "Add to my profile" }, { onShow: AAF.showNeeds, onAction() {} }), 320, 520);
     await show("message", () => { AAF.showButton(true); AAF.toast("Press <b>Apply</b> on this page. Autofill starts when the form opens."); });
     for (const colorScheme of ["light", "dark"]) for (const [name, edit] of [["", (h) => h], ["-done", (h) => h.replace('role="status"></div>', 'role="status">12 filled. 2 need your answer.</div>').replace('id="key" hidden', 'id="key"')], ["-signin", (h) => h.replace('id="status" role="status"></div>', 'id="status" class="warn" role="status">Sign in to Jobzeta first, then try again.</div>').replace('target="_blank" hidden></a>', 'target="_blank" href="#">Sign in to Jobzeta</a>')], ["-running", (h) => h.replace('<button id="fill">Fill this form', '<button id="fill" class="stop">Stop').replace('role="status"></div>', 'role="status">Filling…</div>')]]) {
       const p = await open(popup(edit(read("popup.html"))), 340, 300, { colorScheme }); await p.screenshot({ path: path.join(states, `popup-${colorScheme}${name}.png`), fullPage: true }); await p.close(); }

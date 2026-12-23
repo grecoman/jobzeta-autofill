@@ -7,8 +7,8 @@
 // It must not use anything outside itself (chrome.scripting serializes the function).
 //
 // data: { filled, kept, needs, blue, site, note, action, traps, honesty, stopped }
-// opts: { local }  "need you" scrolls this document to the first field left for the person (else it asks the background
-//                  to scroll the frame that filled);
+// opts: { onShow } goes to the first field left for the person, false when none is (without it, the background asks the
+//                  frame that filled);
 //       { frame }  inside an iframe: placed in the part of the iframe that is visible on screen (an embedded
 //                  form's iframe is as tall as the form, so a fixed toast would sit far below the fold).
 // Stays 15 s (45 s with a question left, a button, a note or a red warning), or until closed.
@@ -26,7 +26,7 @@
     root.innerHTML = `
       <style>
         :host{all:initial}
-        .box{position:relative;font:16px/1.4 Geist,system-ui,"Segoe UI",sans-serif;width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;background:#fff;color:#14231b;border:1px solid #dfe9e2;box-shadow:0 30px 60px -28px rgb(10 61 38/.5),0 2px 6px rgb(10 61 38/.08);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;border-radius:22px;padding:20px 22px 22px;display:grid;gap:8px;animation:in .26s cubic-bezier(.22,.7,.25,1)}
+        .box{position:relative;font:16px/1.4 Geist,system-ui,"Segoe UI",sans-serif;width:320px;max-width:calc(100vw - 32px);box-sizing:border-box;background:#fff;color:#14231b;border:1px solid #dfe9e2;box-shadow:0 30px 60px -28px rgb(10 61 38/.5),0 2px 6px rgb(10 61 38/.08);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;border-radius:22px;padding:20px 22px 22px;display:grid;gap:8px;animation:in .26s cubic-bezier(.22,.7,.25,1)}
         @keyframes in{from{opacity:0;transform:translateY(-8px)}}
         .head{font-weight:700;font-size:21px;line-height:1.15;letter-spacing:-.03em;color:#0b7442;padding-right:32px}
         .mut{color:#4d5b53}
@@ -41,6 +41,9 @@
         .act.main{background:#0b7442;border-color:#0b7442;color:#fff}
         .act.main:hover{background:#0a6539}
         .act:focus-visible,.x:focus-visible{outline:2px solid #14231b;outline-offset:2px}
+        .small{padding:14px 18px 16px;gap:4px}
+        .small .head{font-size:18px}
+        .small>:not(.head,.acts,.x),.small .act:not(.main){display:none}
         @media (prefers-reduced-motion:reduce){.box{animation:none}}
       </style>
       <div class="box" role="status"><button type="button" class="x" title="Close" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>`;
@@ -58,6 +61,9 @@
       d.appendChild(document.createTextNode(text));
       box.appendChild(d);
     };
+    let io = null;
+    let marks = null;
+    let replace = null; // in a frame: puts the message in its spot again
     let acts = null;
     const button = (text, main, onClick) => {
       if (!acts) { acts = document.createElement("div"); acts.className = "acts"; }
@@ -83,12 +89,17 @@
     if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, ["solid", "#b42329"]);
     if (data.note) line(data.note, null, "note");
     if (n(data.needs)) {
-      button(n(data.needs) === 1 ? "Show the question" : "Show the first one", true, () => {
-        if (opts.local) document.querySelector('[data-wdaf="needs"]')?.scrollIntoView({ block: "center" });
-        else
+      button(n(data.needs) === 1 ? "Show the question" : "Show the first one", true, (e) => {
+        if (opts.onShow) {
+          if (!opts.onShow()) return close(); // all answered
+        } else
           try {
             chrome.runtime.sendMessage({ type: "SCROLL_NEEDS" });
           } catch {}
+        // Out of the way of the question it shows.
+        box.classList.add("small");
+        replace?.();
+        e.currentTarget.textContent = "Show what’s left";
       });
     }
     // A follow-up ("Add to my profile"), only where the content script shows the toast itself.
@@ -99,8 +110,6 @@
       });
     }
     if (acts) box.appendChild(acts);
-    let io = null;
-    let marks = null;
     const close = () => {
       io?.disconnect();
       marks?.remove();
@@ -137,13 +146,27 @@
         marks.appendChild(m);
       }
       (document.body || document.documentElement).appendChild(marks);
-      io = new IntersectionObserver((entries) => {
-        for (const e of entries) (e.isIntersecting ? seen.add : seen.delete).call(seen, Number(e.target.dataset.y));
+      // The company's own page can have a header (or a cookie bar) fixed over the frame, which nothing in here can see. Chrome
+      // can tell that something overlaps the frame, not where: then the message sits mid-screen, or lower once it's small.
+      let covered = false, wait = 0;
+      const place = () => {
         if (!seen.size) return;
-        const top = Math.min(...seen);
-        host.style.top = `${top + 16}px`;
+        const top = Math.min(...seen), height = Math.max(...seen) + 50 - top, small = !!host.shadowRoot.querySelector(".small");
+        host.style.top = `${Math.round(top + (covered ? Math.max(16, height * (small ? 0.75 : 0.5) - host.offsetHeight / 2) : 16))}px`;
+      };
+      const cover = new IntersectionObserver((entries) => {
+        const e = entries[entries.length - 1];
+        clearTimeout(wait); // its first answer is always "covered"; the real one follows within 200 ms
+        if (e.isIntersecting && e.isVisible === false) wait = setTimeout(() => ((covered = true), cover.disconnect(), place()), 400);
+      }, { trackVisibility: true, delay: 100 });
+      const bands = new IntersectionObserver((entries) => {
+        for (const e of entries) (e.isIntersecting ? seen.add : seen.delete).call(seen, Number(e.target.dataset.y));
+        place();
       });
-      for (const m of marks.children) io.observe(m);
+      for (const m of marks.children) bands.observe(m);
+      cover.observe(host);
+      replace = place;
+      io = { disconnect: () => (bands.disconnect(), cover.disconnect()) };
     }
     return true;
   };
@@ -172,7 +195,7 @@
       root.innerHTML = `
         <style>
           :host{all:initial}
-          .box{font:16px/1.4 Geist,system-ui,"Segoe UI",sans-serif;display:flex;align-items:center;gap:14px;box-sizing:border-box;width:340px;max-width:calc(100vw - 32px);background:#fff;color:#14231b;border:1px solid #dfe9e2;box-shadow:0 30px 60px -28px rgb(10 61 38/.5),0 2px 6px rgb(10 61 38/.08);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;border-radius:22px;padding:14px 14px 14px 20px;animation:in .26s cubic-bezier(.22,.7,.25,1)}
+          .box{font:16px/1.4 Geist,system-ui,"Segoe UI",sans-serif;display:flex;align-items:center;gap:14px;box-sizing:border-box;width:320px;max-width:calc(100vw - 32px);background:#fff;color:#14231b;border:1px solid #dfe9e2;box-shadow:0 30px 60px -28px rgb(10 61 38/.5),0 2px 6px rgb(10 61 38/.08);letter-spacing:-.01em;-webkit-font-smoothing:antialiased;border-radius:22px;padding:14px 14px 14px 20px;animation:in .26s cubic-bezier(.22,.7,.25,1)}
           @keyframes in{from{opacity:0;transform:translateY(-8px)}}
           .spin{box-sizing:border-box;width:20px;height:20px;border-radius:50%;border:3px solid #cfe9da;border-top-color:#0b7442;animation:r 1.1s linear infinite;flex:none}
           @keyframes r{to{transform:rotate(360deg)}}
@@ -213,12 +236,30 @@
           marks.appendChild(m);
         }
         (document.body || document.documentElement).appendChild(marks);
-        const io = new IntersectionObserver((entries) => {
+        // The company's own page can have a header (or a cookie bar) fixed over the frame, which nothing in here can see. Chrome
+        // can tell that something overlaps the frame, not where: then the message sits mid-screen, or lower once it's small.
+        let covered = false, wait = 0;
+        const place = () => {
+          if (!seen.size) return;
+          const top = Math.min(...seen), height = Math.max(...seen) + 50 - top, small = !!host.shadowRoot.querySelector(".small");
+          host.style.top = `${Math.round(top + (covered ? Math.max(16, height * (small ? 0.75 : 0.5) - host.offsetHeight / 2) : 16))}px`;
+        };
+        const cover = new IntersectionObserver((entries) => {
+          const e = entries[entries.length - 1];
+          clearTimeout(wait); // its first answer is always "covered"; the real one follows within 200 ms
+          if (e.isIntersecting && e.isVisible === false) wait = setTimeout(() => ((covered = true), cover.disconnect(), place()), 400);
+        }, { trackVisibility: true, delay: 100 });
+        let first = true;
+        const bands = new IntersectionObserver((entries) => {
           for (const e of entries) (e.isIntersecting ? seen.add : seen.delete).call(seen, Number(e.target.dataset.y));
-          if (seen.size) host.style.top = `${Math.min(...seen) + 16}px`;
+          // None of the form is on screen (it's below the job description): bring this into view, with its Stop button.
+          if (first && !seen.size) host.scrollIntoView({ block: "center" });
+          first = false;
+          place();
         });
-        for (const m of marks.children) io.observe(m);
-        host.__aafIO = io;
+        for (const m of marks.children) bands.observe(m);
+        cover.observe(host);
+        host.__aafIO = { disconnect: () => (bands.disconnect(), cover.disconnect()) };
         host.__aafMarks = marks;
       }
     }

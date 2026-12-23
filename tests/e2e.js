@@ -44,6 +44,9 @@ $("send").onclick=()=>{if($("why").value)f.outerHTML="<h2>Your application has b
     assert.equal(await form.evaluate(() => document.querySelector("#resume-upload-input").files[0]?.name), "Sam-Doe-Resume.pdf"); assert.equal(await form.inputValue("textarea"), "", "an open question is left for the person");
     const s = (await said("STATUS")).at(-1); assert.deepEqual([s.jobId, s.state, s.needs], ["7", "needs_you", 1]);
     assert.deepEqual(calls.map((x) => [x[0], x[1].jobId]), [["context", "7"]]); assert.match(calls[0][2], /ea_session/, "asked with the person's own sign-in"); await form.bringToFront(); await snap(form, "filled"); });
+  await step("Show goes to the question with the keyboard in it, and the message gets out of the way", async () => {
+    const r = await form.evaluate(() => { const b = document.getElementById("aaf-done-toast").shadowRoot.querySelector(".box"), h = b.offsetHeight; b.querySelector(".act.main").click(); return [document.activeElement?.tagName, h, b.offsetHeight]; });
+    assert.equal(r[0], "TEXTAREA"); assert.ok(r[2] < r[1] * 0.6, r.join()); });
   await step("a submit the form refuses doesn't count", async () => { await form.evaluate(() => (document.forms[0].noValidate = true)); await form.click("#btn-submit"); await form.waitForTimeout(2500); assert.equal(calls.length, 1); });
   await step("the person's own submit marks the job applied", async () => {
     await form.fill("textarea", "I like it."); await form.click("#btn-submit"); await until(() => calls.some((x) => x[0] === "applied")); assert.deepEqual(calls.at(-1)[1], { jobId: "7" });

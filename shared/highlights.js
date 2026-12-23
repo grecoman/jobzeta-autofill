@@ -31,5 +31,15 @@
   }
   const clearMarks = () => document.querySelectorAll("[data-wdaf]").forEach(unmark);
 
-  Object.assign(AAF, { mark, unmark, clearMarks });
+  // The first question left for the person: on screen, with the keyboard in it. False when none is left.
+  const INPUT = 'input:not([type="hidden"]):not([disabled]), textarea, select, [role="combobox"], button, [tabindex="0"]';
+  function showNeeds() {
+    const c = document.querySelector('[data-wdaf="needs"]');
+    if (!c) return false;
+    c.scrollIntoView({ block: "center" });
+    (c.matches(INPUT) ? c : [...c.querySelectorAll(INPUT)].find((el) => el.getClientRects().length))?.focus({ preventScroll: true });
+    return true;
+  }
+
+  Object.assign(AAF, { mark, unmark, clearMarks, showNeeds });
 })();

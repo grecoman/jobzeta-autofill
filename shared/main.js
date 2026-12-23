@@ -359,7 +359,7 @@
     AAF.noteFill?.(stats);
     AAF.hideToast?.();
     progress.end();
-    if (!inFrame) globalThis.AAF_DONE_TOAST?.(doneData, { local: true, onAction });
+    if (!inFrame) globalThis.AAF_DONE_TOAST?.(doneData, { onShow: AAF.showNeeds, onAction });
     let shown = !inFrame;
     try {
       const r = await chrome.runtime.sendMessage({ type: "FILL_DONE", data: doneData });
@@ -367,7 +367,7 @@
     } catch {}
     if (!shown) {
       dbg("done toast: shown inside this frame (the top page couldn't take it)");
-      globalThis.AAF_DONE_TOAST?.(doneData, { local: true, frame: true });
+      globalThis.AAF_DONE_TOAST?.(doneData, { onShow: AAF.showNeeds, frame: true });
     }
     return stats;
   }
@@ -879,7 +879,7 @@
     }
     // "need you" clicked in the top page's toast: scroll this frame to its first yellow field.
     if (msg?.type === "SCROLL_NEEDS") {
-      document.querySelector('[data-wdaf="needs"]')?.scrollIntoView({ block: "center" });
+      AAF.showNeeds();
       return;
     }
     if (msg?.type === "PING") sendResponse({ ok: true });

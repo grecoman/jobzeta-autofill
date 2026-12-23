@@ -41,6 +41,7 @@ folder.
     node --test tests/*.test.js                          # no browser needed
     node tests/golden.js                                 # 148 saved forms, compared with tests/golden.json
     node tests/e2e.js                                    # the real extension, from Jobzeta to "applied"
+    node tests/frame.js                                  # messages in a form embedded in a company's page
     node tests/history.js                                # a form that already lists your jobs and schools
     node tools/pictures.js --states=<folder>             # the store pictures, and every message to look over
     node tools/build.js                                  # the zip for the Chrome Web Store
