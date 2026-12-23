@@ -2415,6 +2415,77 @@
       const c = [...document.querySelectorAll(sel)].filter((el) => { const t = own(el); return /resume|\bcv\b/i.test(t) && !/cover letter|transcript/i.test(t) && !/cover letter|transcript/i.test(el.innerText || ""); });
       return c.find((el) => !c.some((o) => o !== el && el.contains(o))) || null;
     }
+    // ---- Files that go missing. On a slow page a file can land in a box before the page's own scripts run: nothing is
+    // uploaded, then the page redraws the box and the file is gone. So: wait for those scripts first, count a file only
+    // while the page shows it, attach one that was lost once more, and hand it to the applicant if that fails too.
+    // A moment after they've loaded, too: Greenhouse's boxes ignore a file given right after its scripts start.
+    const SETTLE = 1500;
+    async function loaded(ms) {
+      if (document.readyState !== "complete" && !(await waitFor(() => document.readyState === "complete", ms))) return;
+      const end = performance.getEntriesByType("navigation")[0]?.loadEventEnd || 0;
+      const left = end ? SETTLE - (performance.now() - end) : 0;
+      if (left > 0) await sleep(left);
+    }
+    // rec: { what, file, input, find() (its file box now), shown() (its name is on the page) }
+    function giveFile(rec, input) {
+      Object.assign(rec, { input, at: Date.now(), now: performance.now(), took: false, tries: (rec.tries || 0) + 1 });
+      const box = input.closest('[role="group"]') || input.closest(cfg.fileBoxSel) || input.parentElement;
+      rec.box = box;
+      // A form that is listening answers at once: it empties the input or redraws its box. That file is on its way, however
+      // long its name takes to appear, and must not be sent twice.
+      const obs = new MutationObserver(() => { rec.took ||= Date.now() - rec.at < 400; });
+      obs.observe(box, { childList: true, characterData: true, subtree: true });
+      const dt = new DataTransfer();
+      dt.items.add(dataUrlToFile(rec.file));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      if (!input.files.length) rec.took = true;
+      setTimeout(() => { obs.disconnect(); if (!box.isConnected || (input.isConnected && !input.files.length)) rec.took = true; }, 400);
+    }
+    const holds = (rec) => rec.input.isConnected && rec.input.files.length > 0;
+    // A plain form keeps the file in its own box, where the browser shows its name. Only sure once the page has loaded.
+    // Not one kept out of sight (a 1-pixel box behind the site's own button): there the site must show the name.
+    const inSight = (el) => { const r = el.getBoundingClientRect(); return visible(el) && r.width > 30 && r.height > 8; };
+    const plain = (rec) => holds(rec) && inSight(rec.input) && document.readyState === "complete";
+    // Its name in the box, or anywhere on the page (Jobvite lists it beside the box). Our own messages aren't in the page's text.
+    const named = (rec) => !!rec.shown() || (document.body.innerText || "").includes(rec.file.name);
+    const showing = (rec) => (rec.seen ||= named(rec));
+    const onForm = (rec) => showing(rec) || plain(rec);
+    // What this page has already taken: its later steps never get the same file again.
+    const given = new Set();
+    const again = (what) => AAF.stepFill && given.has(what);
+    // Gone, or still in an unseen box five seconds on with no sign that the page noticed: nothing changed, nothing was sent.
+    const sent = (rec) => performance.getEntriesByType("resource").some((e) => /fetch|xmlhttprequest|beacon/.test(e.initiatorType) && e.startTime >= rec.now && e.startTime < rec.now + 1000);
+    const lost = (rec) => !rec.took && !rec.seen && (holds(rec) ? Date.now() - rec.at > 4800 && !inSight(rec.input) && !sent(rec) : Date.now() - rec.at > 400);
+    async function giveAgain(rec) {
+      const input = rec.tries < 2 && lost(rec) && (await waitFor(() => rec.find(), 3000));
+      if (!input || (input.files?.length && input !== rec.input) || onForm(rec)) return onForm(rec);
+      dbg(`${rec.what}: the page didn't take the file; attaching it once more`);
+      giveFile(rec, input);
+      return !!(await waitFor(() => onForm(rec), 5000));
+    }
+    // The end of the fill: every file it attached is looked for again.
+    async function checkFiles() {
+      for (const rec of AAF.run?.files || []) {
+        if (rec.own ? holds(rec) || rec.shown() : false) continue;
+        if (!rec.own) await loaded(8000);
+        if (rec.own) dbg("resume: still not shown on the form, left for you");
+        else if (rec.took && !rec.seen) await waitFor(() => onForm(rec), Math.max(0, rec.at + 15000 - Date.now()));
+        else if (!onForm(rec)) await giveAgain(rec);
+        const ok = rec.own ? false : rec.seen ? named(rec) || holds(rec) : onForm(rec);
+        if (ok || rec.took) given.add(rec.what);
+        if (ok) { AAF.countFill(rec.what); continue; }
+        AAF.run.filled.delete(rec.what);
+        const now = rec.find?.();
+        const c = [rec.box, now && (now.closest(cfg.fileBoxSel) || now.parentElement), rec.what === "resume" && resumeSection()].find((x) => x?.isConnected && visible(x)) || now?.parentElement;
+        if (!rec.own) dbg(`${rec.what}: not shown on the form, left for you`);
+        if (c) (AAF.run.lost ||= new Set()).add(c); // theirs to attach, even where the form calls it optional
+        if (c) mark({ c, id: rec.what, label: rec.what === "resume" ? "Resume" : "Cover letter" }, "needs");
+        else AAF.run.toastNote = [`Your ${rec.what} may not have attached: add it yourself.`, AAF.run.toastNote].filter(Boolean).join(" ");
+      }
+    }
+
     async function uploadResume() {
       const { resumeFile } = await chrome.storage.session.get("resumeFile");
       if (!resumeFile?.dataUrl) return false;
@@ -2470,7 +2541,8 @@
       const box = input.closest(cfg.fileBoxSel) || input.parentElement;
       // Uploaded: the adapter's check, or your file's name in the box; after a re-render (the input replaced by the file's
       // name and a remove button) the resume section lists it.
-      const uploaded = () => (cfg.uploadedCheck ? cfg.uploadedCheck(input, resumeFile.name) : (box.isConnected && (box.innerText || "").includes(resumeFile.name)) || AAF.uploadedFiles(resumeSection()).some((x) => AAF.sameFileName(x.name, resumeFile.name)));
+      const rec = { what: "resume", file: resumeFile, find: () => fileInputs().find((i) => purpose(i) === "resume") };
+      const uploaded = () => (cfg.uploadedCheck ? cfg.uploadedCheck(rec.input || input, resumeFile.name) : (box.isConnected && (box.innerText || "").includes(resumeFile.name)) || AAF.uploadedFiles(resumeSection()).some((x) => AAF.sameFileName(x.name, resumeFile.name)));
       // The adapter's own decision about a file already on record (iCIMS renames uploads, so names can't tell):
       // { keep } = leave it (counted kept), { skip } = leave it (logged by the adapter), { done } = the adapter
       // confirmed its earlier replacement (counted filled), { replace, old } = upload yours over it.
@@ -2499,8 +2571,6 @@
         if (cfg.uploadedCheck) dbg(`resume: already uploaded${typeof had === "string" ? ` ("${had}")` : ""}, not uploading again`);
         return false;
       }
-      const dt = new DataTransfer();
-      dt.items.add(dataUrlToFile(resumeFile));
       // Some portals submit the form on the file input's change and reload the page with the parsed resume
       // (iCIMS). That's noticed here, and the run stops cleanly (cfg.beforeUpload can arrange to continue).
       let leaving = false;
@@ -2509,13 +2579,10 @@
       addEventListener("pagehide", onLeave);
       cfg.beforeUpload?.();
       // Never click "Attach" / "Upload File": it opens the OS file dialog. Set the input's files directly.
-      const group = input.closest('[role="group"]') || input.closest(cfg.fileBoxSel) || input.parentElement; // what's inside is replaced while it uploads
-      input.files = dt.files;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      rec.shown = uploaded;
+      giveFile(rec, input);
       // A plain form keeps the file in its input and shows it there: no upload to wait for.
-      const set = Date.now();
-      const ok = !!(await waitFor(() => leaving || uploaded() || (Date.now() - set > 2000 && input.isConnected && input.files.length > 0 && visible(input)), 5000));
+      let ok = !!(await waitFor(() => leaving || showing(rec) || lost(rec) || (Date.now() - rec.at > 2000 && plain(rec)), 5000)) && !(lost(rec) && !showing(rec));
       // A portal that may still reload right after showing the file (iCIMS tenants differ): a short wait for it.
       if (ok && !leaving && cfg.reloadGrace) await waitFor(() => leaving, cfg.reloadGrace);
       removeEventListener("beforeunload", onLeave);
@@ -2524,8 +2591,11 @@
         dbg("resume: uploaded; the page is reloading with the parsed resume");
         return "reload";
       }
-      // Not there yet: checked once more when the fill ends (shared/main.js), so a failed upload is theirs to redo.
-      if (!ok) AAF.run.resumeCheck = { box: group, uploaded: () => (input.isConnected && input.files.length > 0) || uploaded() };
+      // Looked for again when the fill ends (shared/main.js). iCIMS decides about its own file on record.
+      if (!cfg.resumeOnFile) {
+        if (!ok) ok = !!(await giveAgain(rec));
+        (AAF.run.files ||= []).push(rec);
+      } else if (!ok) (AAF.run.files ||= []).push({ ...rec, own: true });
       const settled = await cfg.afterUploadSettled?.();
       if (!settled?.quiet) dbg(`resume: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
       if (ok && prior.old && prior.state !== "replacing") dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);
@@ -2548,17 +2618,18 @@
         }
         return false;
       };
-      const input = [...document.querySelectorAll('input[type="file"]')].find((i) => (!cfg.skipFile?.(i) || /cover/i.test(`${i.id} ${i.name}`)) && asks(i));
+      const find = () => [...document.querySelectorAll('input[type="file"]')].find((i) => (!cfg.skipFile?.(i) || /cover/i.test(`${i.id} ${i.name}`)) && asks(i));
+      const input = find();
       if (!input || input.files?.length) return false;
       const box = input.closest(cfg.fileBoxSel) || input.parentElement;
       if (AAF.uploadedFiles(box).length) return false;
       const hold = box.parentElement || box;
-      const dt = new DataTransfer();
-      dt.items.add(dataUrlToFile(coverFile));
-      input.files = dt.files;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-      const ok = !!(await waitFor(() => [box, hold].some((el) => el.isConnected && (el.innerText || "").includes(coverFile.name)), 5000));
+      const names = (el) => (el?.innerText || "").includes(coverFile.name) || AAF.uploadedFiles(el).some((x) => AAF.sameFileName(x.name, coverFile.name));
+      const rec = { what: "cover letter", file: coverFile, find, shown: () => [box, hold].some((el) => el.isConnected && names(el)) };
+      giveFile(rec, input);
+      let ok = !!(await waitFor(() => showing(rec) || lost(rec) || (Date.now() - rec.at > 2000 && plain(rec)), 5000)) && !(lost(rec) && !showing(rec));
+      if (!ok) ok = !!(await giveAgain(rec));
+      (AAF.run.files ||= []).push(rec);
       dbg(`cover letter: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
       return ok;
     }
@@ -2948,7 +3019,9 @@
       });
     }
     async function fillSections(p, stats) {
-      const up = await uploadResume();
+      AAF.checkFiles = checkFiles;
+      await loaded(8000);
+      const up = !again("resume") && (await uploadResume());
       if (up === "reload") {
         AAF.reloading = true; // shared/main.js stops the run cleanly
         return;
@@ -2959,7 +3032,7 @@
         dbg(`resume: waited ${await waitQuiet(formRoot())} ms for the form to settle`);
         if (cfg.afterUpload) dbg(await cfg.afterUpload());
       }
-      if (await uploadCover()) {
+      if (!again("cover letter") && (await uploadCover())) {
         AAF.countFill("cover letter");
         await waitQuiet(formRoot());
       }

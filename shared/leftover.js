@@ -55,6 +55,7 @@
     // On a form that says which questions are required, a blank one without that sign is the applicant's choice.
     let optional = 0;
     if (required >= 2) for (const c of document.querySelectorAll('[data-wdaf="needs"]')) {
+      if (AAF.run?.lost?.has(c)) continue;
       const f = known.find((x) => x.c === c);
       const inside = [...c.querySelectorAll("input, select, textarea, [aria-required]")];
       if (f?.required || STAR.test(text(c).slice(0, 600)) || inside.some((x) => x.required || x.getAttribute("aria-required") === "true") || [...c.querySelectorAll('[class*="asterisk"]')].some(visible)) continue;

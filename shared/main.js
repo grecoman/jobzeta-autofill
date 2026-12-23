@@ -170,7 +170,7 @@
       if (list.filter((x) => old.has(x)).length * 2 > list.length) return;
       clearInterval(nextTimer);
       dbg("the next step of the form: filling it too");
-      fillPage().then((res) => {
+      fillPage({ nextStep: true }).then((res) => {
         if (res?.error) return;
         document.querySelector('[data-wdaf="needs"]')?.scrollIntoView({ block: "center" });
       }).catch(() => {});
@@ -325,13 +325,9 @@
   });
   // The Done toast (or "Stopped.") with the counts so far; also relayed to the top frame for embedded forms.
   async function finishRun(stats, stopped) {
+    if (!stopped) await AAF.checkFiles?.();
     stats.filled = AAF.run.filled.size + AAF.run.extra;
     stats.kept = AAF.run.kept.size;
-    const late = AAF.run.resumeCheck;
-    if (late?.box.isConnected && !stopped && !late.uploaded()) {
-      dbg("resume: still not shown on the form, left for you");
-      mark({ c: late.box, id: "resume", label: "Resume" }, "needs");
-    }
     let optional = 0;
     try { ({ optional } = AAF.lastLook(A, { stopped })); } catch (e) { dbg(`last look failed: ${e.message}`); }
     stats.needs = document.querySelectorAll('[data-wdaf="needs"]').length;
@@ -397,6 +393,7 @@
       return { error: "Extension reloaded; refresh the page." };
     }
     running = true;
+    AAF.stepFill = !!opts.nextStep;
     // Details and resume for this job, from Jobzeta. Without them nothing is filled.
     const from = await chrome.runtime.sendMessage({ type: "JOBZETA_SYNC" }).catch(() => null);
     if (!from?.ok) {
