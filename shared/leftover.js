@@ -45,17 +45,17 @@
       return !blank(group, c);
     });
   }
-  AAF.settleTouched = () => { for (const c of document.querySelectorAll('[data-wdaf="needs"]')) if (nowAnswered(c)) AAF.unmark(c); };
+  AAF.settleTouched = () => { for (const c of document.querySelectorAll(AAF.OPEN)) if (nowAnswered(c)) AAF.unmark(c); };
   const later = new Map();
   for (const type of ["change", "focusout", "click", "drop"]) document.addEventListener(type, (e) => {
-    const c = AAF.trustedEvent?.(e) && !AAF.filling && e.target.closest?.('[data-wdaf="needs"]');
+    const c = AAF.trustedEvent?.(e) && !AAF.filling && e.target.closest?.(AAF.OPEN);
     if (!c || AAF.isOwnUI?.(e.target)) return;
     touched.add(c);
     if (type === "click") return; // opening it: judged when they leave it, change it, or press Show
     for (const t of later.get(c) || []) clearTimeout(t);
     // Ticks in a group settle first; an upload takes its time to show.
     const waits = e.target.type === "file" || type === "drop" ? [800, 4000, 12000] : e.target.type === "checkbox" ? [2000] : [500];
-    later.set(c, waits.map((ms) => setTimeout(() => { if (!AAF.filling && c.dataset.wdaf === "needs" && nowAnswered(c)) AAF.unmark(c); }, ms)));
+    later.set(c, waits.map((ms) => setTimeout(() => { if (!AAF.filling && c.matches(AAF.OPEN) && nowAnswered(c)) AAF.unmark(c); }, ms)));
   }, true);
 
   // Marks what was missed and returns { optional }: how many blank questions the form itself says are optional.
@@ -79,6 +79,8 @@
       if (!must) continue;
       required++;
       if (el.type === "file" && adapter.name === "icims") continue; // its resume on file is not shown beside the box (adapters/icims.js decides)
+      const ai = wrap.closest('[data-wdaf="honesty"]') || wrap.querySelector('[data-wdaf="honesty"]');
+      if (ai && blank(group, wrap)) ai.dataset.wdafMust = "1";
       if (stopped || wrap.closest("[data-wdaf]") || wrap.querySelector("[data-wdaf]") || (f && (f.c.closest("[data-wdaf]") || adapter.isFilled(f))) || !blank(group, wrap)) continue;
       AAF.dbg(`last look: a required question is still blank, left for you: ${(label || words).slice(0, 80)}`);
       AAF.mark({ c: f?.c?.isConnected ? f.c : wrap }, "needs");

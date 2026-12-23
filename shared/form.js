@@ -3181,7 +3181,7 @@
         "focusout",
         (e) => {
           const t = e.target;
-          if (!AAF.trustedEvent(e) || !t?.closest || AAF.isOwnUI?.(t) || !t.closest('[data-wdaf="needs"], [data-wdaf="optional"]')) return;
+          if (!AAF.trustedEvent(e) || !t?.closest || AAF.isOwnUI?.(t) || !t.closest(`${AAF.OPEN}, [data-wdaf="optional"]`)) return;
           const f = fieldOf(t);
           if (isMenu(f)) answeredSoon(f);
         },

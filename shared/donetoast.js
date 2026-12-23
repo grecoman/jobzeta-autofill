@@ -6,7 +6,7 @@
 //     activeTab grant from the popup / Alt+Shift+F. Nothing else is ever injected into the top page.
 // It must not use anything outside itself (chrome.scripting serializes the function).
 //
-// data: { filled, kept, needs, blue, site, note, action, traps, honesty, stopped }
+// data: { filled, kept, needs, blue, site, note, action, traps, honesty, honestyOpen, stopped }  (needs counts honestyOpen too)
 // opts: { onShow } goes to the first field left for the person, false when none is (without it, the background asks the
 //                  frame that filled);
 //       { frame }  inside an iframe: placed in the part of the iframe that is visible on screen (an embedded
@@ -85,7 +85,8 @@
     if (n(data.needs)) line(`${many(n(data.needs), "question needs", "questions need")} you`, ["dashed", "#b98a2f"]);
     if (n(data.blue)) line(`${many(n(data.blue), "answer", "answers")} worth a second look`, ["solid", "#6477e0"]);
     if (n(data.optional)) line(`${many(n(data.optional), "optional question", "optional questions")} left blank`, ["dotted", "#7d9487"]);
-    if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, ["solid", "#b42329"]);
+    if (n(data.honesty) && n(data.honestyOpen) === n(data.honesty)) line(`${n(data.honesty)} of them about using AI`, ["solid", "#b42329"]);
+    else if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, ["solid", "#b42329"]);
     if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, ["solid", "#b42329"]);
     if (data.note) line(data.note, null, "note");
     if (n(data.needs)) {

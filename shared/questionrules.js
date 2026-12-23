@@ -97,9 +97,12 @@
   const AI_USE = String.raw`(use|used|uses|using|assistance|assisted|assist|help|helped|generat\w*|complet\w*|writ\w*|wrote|written|draft\w*|fill\w*|prepar\w*|produc\w*)`;
   const AI_APP = String.raw`(this application|your application|the application|this job application|your answers?|your responses?|these answers|these responses|this form|the form|your submission|this submission|your cover letter|your essays?|the questions)`;
   const AI_USAGE_Q = new RegExp(String.raw`(?=.*\b${AI_APP}\b)(?=.*(\b${AI_TOOL}\b.{0,80}\b${AI_USE}\b|\b${AI_USE}\b.{0,80}\b${AI_TOOL}\b))`);
+  // The employer telling about its own use ("Okta may use AI with this application", "We use AI to review ...", "AI may
+  // be used to screen your application") asks nothing about yours: those words are set aside before looking.
+  const AI_THEIRS = new RegExp(String.raw`\b(we|(?!(you|i|they|who|that|applicants?|candidates?)\b)\w+ (may|might|will|can)) (also )?(use|be using|utili[sz]e)\b.{0,40}?\b${AI_TOOL}\b|\b${AI_TOOL}\b (\w+ ){0,2}(may|might|will|can|is|are) (also )?(be )?used (by (?!you\b)(\w+ ){1,3})?to (help )?(us )?(review|screen|evaluate|assess|analy[sz]e|process|sort|rank)\b`, "g");
   const aiUsageQuestion = (q) => {
     const n = norm(q);
-    return n.length <= 400 && AI_USAGE_Q.test(n) && !/^(please )?(tell|describe|explain|walk|share|how would)\b/.test(n);
+    return n.length <= 400 && AI_USAGE_Q.test(n.replace(AI_THEIRS, " ")) && !/^(please )?(tell|describe|explain|walk|share|how would)\b/.test(n);
   };
   // Requirements of this particular job ("the job description", "this requisition", "this role's requirements"). The
   // job's own conditions (your request, 1.2.2): on-call, shifts, physical requirements, "are you willing / able to ...

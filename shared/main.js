@@ -125,7 +125,7 @@
       AAF.fillBehind(false);
       // They haven't touched this page yet: start them at the first question that needs them, else where the form begins
       // (Greenhouse puts it under the whole job description).
-      const first = document.querySelector('[data-wdaf="needs"]');
+      const first = document.querySelector(AAF.OPEN);
       const top = !first && AAF.formTop?.();
       if (!res?.error) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
@@ -172,7 +172,7 @@
       dbg("the next step of the form: filling it too");
       fillPage({ nextStep: true }).then((res) => {
         if (res?.error) return;
-        document.querySelector('[data-wdaf="needs"]')?.scrollIntoView({ block: "center" });
+        document.querySelector(AAF.OPEN)?.scrollIntoView({ block: "center" });
       }).catch(() => {});
     }, 500);
   }, true);
@@ -330,7 +330,7 @@
     stats.kept = AAF.run.kept.size;
     let optional = 0;
     try { ({ optional } = AAF.lastLook(A, { stopped })); } catch (e) { dbg(`last look failed: ${e.message}`); }
-    stats.needs = document.querySelectorAll('[data-wdaf="needs"]').length;
+    stats.needs = document.querySelectorAll(AAF.OPEN).length;
     stats.blue = document.querySelectorAll('[data-wdaf="review"]').length;
     stats.review = stats.blue;
     dbg(`result: filled ${stats.filled}, kept ${stats.kept}, need you ${stats.needs}, double-check ${stats.blue}${stopped ? " (stopped)" : ""}`);
@@ -350,7 +350,7 @@
     const traps = document.querySelectorAll('[data-wdaf="trap"]').length;
     if (traps) dbg(`possible AI-detection traps: ${traps} (red), leave them blank`);
     const honesty = document.querySelectorAll('[data-wdaf="honesty"]').length;
-    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(optional ? { optional } : {}), ...(traps ? { traps } : {}), ...(honesty ? { honesty } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
+    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(optional ? { optional } : {}), ...(traps ? { traps } : {}), ...(honesty ? { honesty, honestyOpen: document.querySelectorAll("[data-wdaf-must]").length } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
     const onAction = AAF.run.toastAction?.run;
     AAF.noteFill?.(stats);
     AAF.hideToast?.();

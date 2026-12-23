@@ -13,6 +13,8 @@
     trap: "Jobzeta Autofill: possible AI-detection trap, leave it blank",
     honesty: "Jobzeta Autofill: a question about using AI / tools on this application, answer it yourself",
   };
+  // Still the person's to answer: "needs", and a required question about using AI that is blank (AAF.lastLook).
+  AAF.OPEN = '[data-wdaf="needs"], [data-wdaf="honesty"][data-wdaf-must]';
   function mark(f, kind) {
     AAF.handled?.(f);
     const c = f.c;
@@ -24,6 +26,7 @@
   }
   function unmark(c) {
     delete c.dataset.wdaf;
+    delete c.dataset.wdafMust;
     c.style.outline = "";
     c.style.outlineOffset = "";
     c.style.borderRadius = "";
@@ -36,7 +39,7 @@
   function showNeeds() {
     AAF.settleAnswers?.();
     AAF.settleTouched?.();
-    const c = document.querySelector('[data-wdaf="needs"]');
+    const c = document.querySelector(AAF.OPEN);
     if (!c) return false;
     c.scrollIntoView({ block: "center" });
     // Its first control that takes the keyboard; with none (a file stuck at its progress bar), the question itself.
