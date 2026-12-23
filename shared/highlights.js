@@ -26,6 +26,7 @@
     delete c.dataset.wdaf;
     c.style.outline = "";
     c.style.outlineOffset = "";
+    c.style.borderRadius = "";
     c.title = "";
   }
   const clearMarks = () => document.querySelectorAll("[data-wdaf]").forEach(unmark);
