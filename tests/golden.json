@@ -1529,8 +1529,8 @@
   "FIELD Date = \"TODAY\" mark=review"
  ],
  "rippling-apply": [
-  "FIELD check: Autofill button with Apply pinned = viewport 1280x720, Autofill button x 1160-1264 y 610-648, Apply x 1165-1264 y 660-704, doesn't cover Apply, gap 12 px, fully on screen",
-  "FIELD check: Autofill button after Apply is gone = viewport 1280x720, Autofill button x 1160-1264 y 666-704, Apply hidden, fully on screen",
+  "FIELD check: Autofill button with Apply pinned = viewport 1280x720, Autofill button x 1113-1264 y 602-648, Apply x 1165-1264 y 660-704, doesn't cover Apply, gap 12 px, fully on screen",
+  "FIELD check: Autofill button after Apply is gone = viewport 1280x720, Autofill button x 1113-1264 y 658-704, Apply hidden, fully on screen",
   "FIELD Résumé = \"Total 1 file\" mark=-",
   "FIELD First name = \"Test\" mark=-",
   "FIELD Last name = \"Applicant\" mark=-",
@@ -1576,7 +1576,7 @@
   "FIELD check: sections = \"added education 1, experience 1; updates education 1, experience 1\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-apply": [
   "FIELD First name = \"Test\" mark=-",
@@ -1611,7 +1611,7 @@
   "FIELD check: sections = \"added education 1, experience 1; updates education 1, experience 1\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-learn-submit": [
   "FIELD First name = \"Test\" mark=-",
@@ -1651,7 +1651,7 @@
   "FIELD check: sections = \"added education 1, experience 1; updates education 1, experience 1\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-numbers": [
   "FIELD First name = \"Test\" mark=-",
@@ -1688,7 +1688,7 @@
   "FIELD check: sections = \"added education 1, experience 4; updates education 1, experience 4\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-pipes": [
   "FIELD First name = \"Test\" mark=-",
@@ -1729,7 +1729,7 @@
   "FIELD check: sections = \"added education 1, experience 5; updates education 1, experience 5\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-questions": [
   "FIELD First name = \"Test\" mark=-",
@@ -1790,7 +1790,7 @@
   "FIELD check: sections = \"added education 1, experience 4; updates education 1, experience 4\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-questions-nogpa": [
   "FIELD First name = \"Test\" mark=-",
@@ -1851,7 +1851,7 @@
   "FIELD check: sections = \"added education 1, experience 4; updates education 1, experience 4\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-sections": [
   "FIELD First name = \"Test\" mark=-",
@@ -1880,7 +1880,7 @@
   "FIELD check: sections = \"added education 2, experience 2; updates education 2, experience 2\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-sections-dupids": [
   "FIELD First name = \"Test\" mark=-",
@@ -1908,7 +1908,7 @@
   "FIELD check: sections = \"added education 0, experience 2; updates education 0, experience 2\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-sections-fail": [
   "FIELD First name = \"Test\" mark=-",
@@ -1936,7 +1936,7 @@
   "FIELD check: sections = \"added education 1, experience 2; updates education 1, experience 2\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-sections-long": [
   "FIELD First name = \"Test\" mark=-",
@@ -1964,7 +1964,7 @@
   "FIELD check: sections = \"added education 1, experience 2; updates education 1, experience 2\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-sections-rerun": [
   "FIELD First name = \"Test\" mark=-",
@@ -1993,7 +1993,7 @@
   "FIELD check: sections = \"added education 1, experience 1; updates education 1, experience 1\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-spa": [
   "FIELD First name = \"Test\" mark=-",
@@ -2020,7 +2020,7 @@
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
   "FIELD check: spa = \"overview no form, button none; application form, button floating\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-summary": [
   "FIELD First name = \"Test\" mark=-",
@@ -2049,7 +2049,7 @@
   "FIELD check: sections = \"added education 2, experience 2; updates education 2, experience 2\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workable-summary-draft": [
   "FIELD First name = \"Test\" mark=-",
@@ -2078,7 +2078,7 @@
   "FIELD check: sections = \"added education 2, experience 2; updates education 2, experience 2\"",
   "FIELD check: never clicked = \"clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0\"",
   "FIELD check: first radio click = \"wrapper\"",
-  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1160-1264 y 666-704, submit x 300-980 y 658-706)\""
+  "FIELD check: button vs submit = \"floating; doesn't cover Submit (viewport 1280x720, button x 1113-1264 y 658-704, submit x 300-980 y 658-706)\""
  ],
  "workday-category": [
   "FIELD formField-source = \"chips:LinkedIn Jobs\" mark=-",
