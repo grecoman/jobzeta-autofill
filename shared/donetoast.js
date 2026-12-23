@@ -85,7 +85,7 @@
     if (n(data.needs)) line(`${many(n(data.needs), "question needs", "questions need")} you`, ["dashed", "#b98a2f"]);
     if (n(data.blue)) line(`${many(n(data.blue), "answer", "answers")} worth a second look`, ["solid", "#6477e0"]);
     if (n(data.optional)) line(`${many(n(data.optional), "optional question", "optional questions")} left blank`, ["dotted", "#7d9487"]);
-    if (n(data.honesty) && n(data.honestyOpen) === n(data.honesty)) line(`${n(data.honesty)} of them about using AI`, ["solid", "#b42329"]);
+    if (n(data.honesty) && n(data.honestyOpen) === n(data.honesty)) line(n(data.needs) === 1 ? "It’s about using AI" : `${n(data.honesty)} of them about using AI`, ["solid", "#b42329"]);
     else if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, ["solid", "#b42329"]);
     if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, ["solid", "#b42329"]);
     if (data.note) line(data.note, null, "note");
