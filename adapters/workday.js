@@ -1686,6 +1686,33 @@
 
   // ---------------------------------------------------------------- resume
 
+  // Has the page done anything about the file it was just given? Its section changed, its input was emptied, or a request went out.
+  function watchTaken(box) {
+    const from = performance.now();
+    let changed = false;
+    const obs = new MutationObserver(() => (changed = true));
+    if (box) obs.observe(box, { childList: true, characterData: true, subtree: true });
+    setTimeout(() => obs.disconnect(), 25000);
+    return (input) => changed || (box && !box.isConnected) || (input && !(input.isConnected && input.files.length)) || performance.getEntriesByType("resource").some((e) => /fetch|xmlhttprequest/.test(e.initiatorType) && e.startTime >= from && /upload|attachment|file|resume/i.test(new URL(e.name, location.href).pathname));
+  }
+  function leftResume(section, file) {
+    AAF.checkFiles = checkFiles;
+    AAF.run.files = [{ what: "resume", file, section, shown: () => false }];
+    return false;
+  }
+  // The end of the fill: a resume this page doesn't show is the applicant's to attach.
+  function checkFiles() {
+    for (const rec of AAF.run?.files || []) {
+      if (rec.shown()) continue;
+      AAF.run.filled.delete(rec.what);
+      dbg("resume: not shown on the form, left for you");
+      const c = [rec.section, document.querySelector('[data-automation-id*="drop" i]')?.parentElement].find((x) => x?.isConnected && visible(x));
+      if (!c) { AAF.run.toastNote = ["Your resume may not have attached: add it yourself.", AAF.run.toastNote].filter(Boolean).join(" "); continue; }
+      (AAF.run.lost ||= new Set()).add(c);
+      mark({ c, id: "resume", label: "Resume" }, "needs");
+    }
+  }
+
   async function uploadResume() {
     const { resumeFile } = await chrome.storage.session.get("resumeFile");
     if (!resumeFile?.dataUrl) return false;
@@ -1720,9 +1747,9 @@
       AAF.countKept("resume");
       return false;
     }
-    if (prior.state === "stuck") return false;
+    if (prior.state === "stuck") return leftResume(section, resumeFile);
     const uploaded = () =>
-      (section || document.body).innerText.includes(resumeFile.name) || (prior.state !== "deleted" && !prior.old && !!document.querySelector('[data-automation-id="file-upload-successful"]'));
+      (section?.isConnected ? section : document.body).innerText.includes(resumeFile.name) || (prior.state !== "deleted" && !prior.old && !!document.querySelector('[data-automation-id="file-upload-successful"]'));
     if (uploaded()) {
       dbg(`resume: already uploaded ("${resumeFile.name}")`);
       AAF.countKept("resume");
@@ -1731,14 +1758,23 @@
     const replaced = (ok) => ok && prior.old && dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);
     const dt = new DataTransfer();
     dt.items.add(dataUrlToFile(resumeFile));
+    // Looked for again when the fill ends.
+    AAF.checkFiles = checkFiles;
+    AAF.run.files = [{ what: "resume", file: resumeFile, input, section, shown: uploaded }];
+    // Workday reacts as soon as it takes a file (a progress row, a request). Then it's waited for, never sent a second time.
+    const took = watchTaken(section || input?.parentElement);
     if (input) {
       input.files = dt.files;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
-      if (await waitFor(uploaded, 3000)) {
+      if ((await waitFor(uploaded, 3000)) || (took(input) && (await waitFor(uploaded, 17000)))) {
         dbg("resume: uploaded via file input");
         replaced(true);
         return true;
+      }
+      if (took(input)) {
+        dbg("resume: Workday took the file, but its name hasn't appeared");
+        return false;
       }
     } else {
       dbg(`resume: no resume file input (${inputs.length} file inputs on page)`, inputs.map((i) => i.getAttribute("data-automation-id")));
@@ -1758,7 +1794,7 @@
     }
     for (const t of ["dragenter", "dragover", "drop"])
       zone.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
-    const ok = !!(await waitFor(uploaded, 3000));
+    const ok = !!((await waitFor(uploaded, 3000)) || (took() && (await waitFor(uploaded, 17000))));
     dbg(`resume: drop on ${zone.getAttribute("data-automation-id")} ${ok ? "uploaded" : "failed"}`);
     replaced(ok);
     return ok;

@@ -243,11 +243,12 @@
     if (now && now !== r.old) {
       await saveRec(r.key, { sig: r.sig, name: r.name, onFile: now, at: Date.now() });
       dbg(`replaced resume on file (${r.old}) with ${r.name}`);
-      return { quiet: true };
+      return { quiet: true, ok: true };
     }
-    dbg(chosenLine(r, chosen(r.base, r.name)));
+    const c = chosen(r.base, r.name);
+    dbg(chosenLine(r, c));
     if (chosen(r.base, r.name).input && chosen(r.base, r.name).shown) await saveRec(r.key, { sig: r.sig, name: r.name, onFile: r.old, chosen: true, at: Date.now() });
-    return { quiet: true };
+    return { quiet: true, ok: c.input && c.shown };
   };
   // Tenants that upload only when the step is submitted (a live run: after the fill the section showed
   // "C:\fakepath\<your file>" next to "Replace Resume", and Resume_FileName kept the old name until Next): your file is
@@ -272,6 +273,7 @@
   const REC = "icimsResumeReplaced";
   const PEND = "aaf-icims-resume-pending"; // sessionStorage: the replacement waiting for the reload
   let replacing = null;
+  let continued = false; // this page is the reload our upload caused
   const jobKey = () => {
     const urls = [globalThis.AAF_TEST_URL, location.href];
     try {
@@ -318,6 +320,11 @@
     const base = (input.id || input.name || "").replace(/_File$/, "");
     const lab = byId(base + "_FileNameLabel");
     const onFile = (byId(base + "_FileName")?.value || "").trim() || (lab ? text(lab) : "");
+    if (!onFile && continued) {
+      // The page reloaded with our upload and still has no resume: never sent again from here (it would go round and round).
+      dbg(`resume: uploaded ${resumeFile.name}, but the reloaded page has none; left for you`);
+      return { skip: true, left: true };
+    }
     if (!onFile) return null; // nothing on record: the normal upload
     const key = jobKey();
     const mine = resumeFile.name;
@@ -339,7 +346,7 @@
       const c = chosen(base, pend.name);
       if (c.input && c.shown) await saveRec(key, { sig: pend.sig, name: pend.name, onFile, chosen: true, at: Date.now() });
       dbg(c.input || c.shown ? chosenLine(pend, c) : `resume: uploaded ${pend.name} over "${pend.old}", but after the reload neither the file input nor the page shows it, and iCIMS still has "${onFile}" on file; left for you`);
-      return c.input && c.shown ? { done: true } : { skip: true };
+      return c.input && c.shown ? { done: true } : { skip: true, left: true };
     }
     const now = chosen(base, mine);
     if (now.input && now.shown) {
@@ -352,7 +359,7 @@
     if (AAF.sameFileName(onFile, mine)) return null; // your own file name: kept as before ("already uploaded")
     if (!key) {
       dbg(`resume: "${onFile}" is on file; no job id in this page's URL to remember a replacement by, so it's left as is`);
-      return { skip: true };
+      return { skip: true, left: true };
     }
     const rec = (await getRecs())[key];
     if (rec && rec.sig === sig) {
@@ -364,12 +371,12 @@
       const btn = byId(base + "_Button");
       if (!btn) {
         dbg(`resume: "${onFile}" is on file, but there's no "Replace Resume" button; left for you`);
-        return { skip: true };
+        return { skip: true, left: true };
       }
       click(btn);
       if (!(await waitFor(() => !shownHidden(byId(base + "_UploadButtons")), 2000))) {
         dbg(`resume: clicked "Replace Resume", but the upload buttons didn't appear; left for you`);
-        return { skip: true };
+        return { skip: true, left: true };
       }
     }
     dbg(`resume: "${onFile}" is on file (${why}); replacing it with ${mine}`);
@@ -380,6 +387,7 @@
     const t = Number(sessionStorage.getItem(CONT));
     if (t && Date.now() - t < 120000) {
       sessionStorage.removeItem(CONT);
+      continued = true;
       const go = () =>
         setTimeout(() => {
           if (!hasOwnForm()) return;

@@ -2421,10 +2421,11 @@
     // A moment after they've loaded, too: Greenhouse's boxes ignore a file given right after its scripts start.
     const SETTLE = 1500;
     async function loaded(ms) {
-      if (document.readyState !== "complete" && !(await waitFor(() => document.readyState === "complete", ms))) return;
+      if (document.readyState !== "complete" && !(await waitFor(() => document.readyState === "complete", ms))) return false;
       const end = performance.getEntriesByType("navigation")[0]?.loadEventEnd || 0;
       const left = end ? SETTLE - (performance.now() - end) : 0;
       if (left > 0) await sleep(left);
+      return true;
     }
     // rec: { what, file, input, find() (its file box now), shown() (its name is on the page) }
     function giveFile(rec, input) {
@@ -2467,8 +2468,16 @@
     }
     // The end of the fill: every file it attached is looked for again.
     async function checkFiles() {
+      // A page still loading when the fill began: its files waited until now, for a first try that counts (25 s from the
+      // page's start at most).
+      if (AAF.run?.filesLate) {
+        AAF.run.filesLate = false;
+        await loaded(Math.max(1000, 25000 - performance.now()));
+        await attachFiles();
+      }
       for (const rec of AAF.run?.files || []) {
-        if (rec.own ? holds(rec) || rec.shown() : false) continue;
+        // iCIMS: its own check already said whether the file on record is this one.
+        if (rec.own && !rec.failed && (plain(rec) || named(rec))) continue;
         if (!rec.own) await loaded(8000);
         if (rec.own) dbg("resume: still not shown on the form, left for you");
         else if (rec.took && !rec.seen) await waitFor(() => onForm(rec), Math.max(0, rec.at + 15000 - Date.now()));
@@ -2481,11 +2490,27 @@
         const c = [rec.box, now && (now.closest(cfg.fileBoxSel) || now.parentElement), rec.what === "resume" && resumeSection()].find((x) => x?.isConnected && visible(x)) || now?.parentElement;
         if (!rec.own) dbg(`${rec.what}: not shown on the form, left for you`);
         if (c) (AAF.run.lost ||= new Set()).add(c); // theirs to attach, even where the form calls it optional
-        if (c) mark({ c, id: rec.what, label: rec.what === "resume" ? "Resume" : "Cover letter" }, "needs");
+        if (c) {
+          mark({ c, id: rec.what, label: rec.what === "resume" ? "Resume" : "Cover letter" }, "needs");
+          // A slow upload that gets there after all: its name appears, and the outline goes.
+          if (!rec.own) {
+            const until = Date.now() + 120000, t = setInterval(() => {
+              if (Date.now() > until || !c.isConnected || c.dataset.wdaf !== "needs") return clearInterval(t);
+              if (named(rec)) { clearInterval(t); AAF.unmark(c); dbg(`${rec.what}: it shows now`); }
+            }, 1000);
+          }
+        }
         else AAF.run.toastNote = [`Your ${rec.what} may not have attached: add it yourself.`, AAF.run.toastNote].filter(Boolean).join(" ");
       }
     }
 
+    // Another resume is on this form and couldn't be replaced: outlined, or it would go out unnoticed.
+    const leaveResume = (c) => {
+      if (!c?.isConnected) return false;
+      (AAF.run.lost ||= new Set()).add(c);
+      mark({ c, id: "resume", label: "Resume" }, "needs");
+      return false;
+    };
     async function uploadResume() {
       const { resumeFile } = await chrome.storage.session.get("resumeFile");
       if (!resumeFile?.dataUrl) return false;
@@ -2519,16 +2544,16 @@
             AAF.countKept("resume");
             return false;
           }
-          if (prior.state === "stuck") return false;
+          if (prior.state === "stuck") return leaveResume(sect);
           if (prior.state === "deleted") {
             input = await waitFor(() => fileInputs().find((i) => purpose(i) === "resume" && !/cover|transcript/i.test(`${i.id} ${i.name}`)), 3000);
             if (!input) {
               dbg(`resume: removed "${prior.old}", but no resume file input appeared in its place; left for you`);
-              return false;
+              return leaveResume(resumeSection() || sect);
             }
           } else {
             dbg(`resume: "${prior.old}" is attached (not your "${resumeFile.name}"), with no remove control and no file input; left for you`);
-            return false;
+            return leaveResume(sect);
           }
         }
       }
@@ -2556,7 +2581,7 @@
           AAF.countFill("resume");
           return false;
         }
-        if (r?.skip) return false;
+        if (r?.skip) return leaveResume(r.left && box);
         if (r?.replace) prior = { state: "replacing", old: r.old };
       }
       // A file already listed: the same name is kept, a different one deleted first (then yours is uploaded).
@@ -2565,7 +2590,7 @@
         AAF.countKept("resume");
         return false;
       }
-      if (prior.state === "stuck") return false;
+      if (prior.state === "stuck") return leaveResume(box);
       const had = prior.state === "deleted" || prior.state === "replacing" ? false : uploaded();
       if (had) {
         if (cfg.uploadedCheck) dbg(`resume: already uploaded${typeof had === "string" ? ` ("${had}")` : ""}, not uploading again`);
@@ -2595,8 +2620,9 @@
       if (!cfg.resumeOnFile) {
         if (!ok) ok = !!(await giveAgain(rec));
         (AAF.run.files ||= []).push(rec);
-      } else if (!ok) (AAF.run.files ||= []).push({ ...rec, own: true });
+      }
       const settled = await cfg.afterUploadSettled?.();
+      if (cfg.resumeOnFile) (AAF.run.files ||= []).push(Object.assign(rec, { own: true, failed: settled?.ok === false }));
       if (!settled?.quiet) dbg(`resume: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
       if (ok && prior.old && prior.state !== "replacing") dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);
       return ok;
@@ -3020,12 +3046,17 @@
     }
     async function fillSections(p, stats) {
       AAF.checkFiles = checkFiles;
-      await loaded(8000);
-      const up = !again("resume") && (await uploadResume());
-      if (up === "reload") {
-        AAF.reloading = true; // shared/main.js stops the run cleanly
+      const ready = await loaded(8000);
+      if (!ready && !cfg.resumeOnFile) {
+        dbg("files: the page is still loading; they're attached at the end of the fill");
+        AAF.run.filesLate = true;
         return;
       }
+      if ((await attachFiles()) === "reload") AAF.reloading = true; // shared/main.js stops the run cleanly
+    }
+    async function attachFiles() {
+      const up = !again("resume") && (await uploadResume());
+      if (up === "reload") return up;
       if (up) {
         AAF.countFill("resume");
         // The portal may parse the resume and re-render parts of the form; let it settle first.
