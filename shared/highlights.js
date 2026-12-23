@@ -39,7 +39,12 @@
   function showNeeds() {
     AAF.settleAnswers?.();
     AAF.settleTouched?.();
-    const c = document.querySelector(AAF.OPEN);
+    let c = document.querySelector(AAF.OPEN);
+    // Before saying that nothing is left: a required question that came up since, or an answer taken out again.
+    if (!c) {
+      AAF.lookAgain?.();
+      c = document.querySelector(AAF.OPEN);
+    }
     if (!c) return false;
     c.scrollIntoView({ block: "center" });
     // Its first control that takes the keyboard; with none (a file stuck at its progress bar), the question itself.

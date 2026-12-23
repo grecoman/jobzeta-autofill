@@ -306,6 +306,7 @@
   // The current step's name for the panel and the stop log ("Skills 34/89"); adapters call it too.
   let lastStepName = "";
   AAF.setStep = (step) => {
+    AAF.stepNow = step;
     const name = String(step).replace(/\s*\d+\/\d+$/, "");
     const force = name !== lastStepName;
     lastStepName = name;
@@ -324,6 +325,7 @@
     if (msg?.type === "SHOW_PROGRESS" && !inFrame) sendResponse(!!globalThis.AAF_PROGRESS_PANEL?.(msg.data || {}, {}));
   });
   // The Done toast (or "Stopped.") with the counts so far; also relayed to the top frame for embedded forms.
+  AAF.lookAgain = () => { try { AAF.lastLook(A); } catch (e) { dbg(`last look failed: ${e.message}`); } };
   async function finishRun(stats, stopped) {
     if (!stopped) await AAF.checkFiles?.();
     stats.filled = AAF.run.filled.size + AAF.run.extra;

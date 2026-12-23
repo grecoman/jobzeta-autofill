@@ -2420,9 +2420,33 @@
     // while the page shows it, attach one that was lost once more, and hand it to the applicant if that fails too.
     // A moment after they've loaded, too: Greenhouse's boxes ignore a file given right after its scripts start.
     const SETTLE = 1500;
+    // Only its scripts matter: a picture or tracker that never answers keeps a page "loading" for good. When the last one
+    // arrived (0: not all yet).
+    function scriptsAt() {
+      const nav = performance.getEntriesByType("navigation")[0];
+      if (document.readyState === "complete") return nav?.loadEventEnd || 1;
+      if (!nav?.domContentLoadedEventEnd) return 0;
+      const got = new Map(performance.getEntriesByType("resource").map((e) => [e.name, e.responseEnd]));
+      let last = nav.domContentLoadedEventEnd;
+      for (const s of document.querySelectorAll('script[src], link[rel="modulepreload"][href]')) {
+        if (s.noModule) continue;
+        const at = got.get((s.src || s.href).split("#")[0]);
+        if (!at) return 0;
+        last = Math.max(last, at);
+      }
+      return last;
+    }
+    // Up to 8 s, and never past 25 s from the page's start (one second then).
+    const patience = () => Math.max(1000, Math.min(8000, 25000 - performance.now()));
     async function loaded(ms) {
-      if (document.readyState !== "complete" && !(await waitFor(() => document.readyState === "complete", ms))) return false;
-      const end = performance.getEntriesByType("navigation")[0]?.loadEventEnd || 0;
+      if (!scriptsAt()) {
+        const step = AAF.stepNow;
+        AAF.setStep?.("Waiting for the page to load");
+        const ok = await waitFor(() => scriptsAt() > 0, ms);
+        if (step) AAF.setStep?.(step);
+        if (!ok) return false;
+      }
+      const end = scriptsAt();
       const left = end ? SETTLE - (performance.now() - end) : 0;
       if (left > 0) await sleep(left);
       return true;
@@ -2448,7 +2472,7 @@
     // A plain form keeps the file in its own box, where the browser shows its name. Only sure once the page has loaded.
     // Not one kept out of sight (a 1-pixel box behind the site's own button): there the site must show the name.
     const inSight = (el) => { const r = el.getBoundingClientRect(); return visible(el) && r.width > 30 && r.height > 8; };
-    const plain = (rec) => holds(rec) && inSight(rec.input) && document.readyState === "complete";
+    const plain = (rec) => holds(rec) && inSight(rec.input) && scriptsAt() > 0;
     // Its name in the box, or anywhere on the page (Jobvite lists it beside the box). Our own messages aren't in the page's text.
     const named = (rec) => !!rec.shown() || (document.body.innerText || "").includes(rec.file.name);
     const showing = (rec) => (rec.seen ||= named(rec));
@@ -2478,7 +2502,7 @@
       for (const rec of AAF.run?.files || []) {
         // iCIMS: its own check already said whether the file on record is this one.
         if (rec.own && !rec.failed && (plain(rec) || named(rec))) continue;
-        if (!rec.own) await loaded(8000);
+        if (!rec.own && !named(rec)) await loaded(patience());
         if (rec.own) dbg("resume: still not shown on the form, left for you");
         else if (rec.took && !rec.seen) await waitFor(() => onForm(rec), Math.max(0, rec.at + 15000 - Date.now()));
         else if (!onForm(rec)) await giveAgain(rec);
@@ -3046,7 +3070,7 @@
     }
     async function fillSections(p, stats) {
       AAF.checkFiles = checkFiles;
-      const ready = await loaded(8000);
+      const ready = await loaded(patience());
       if (!ready && !cfg.resumeOnFile) {
         dbg("files: the page is still loading; they're attached at the end of the fill");
         AAF.run.filesLate = true;
