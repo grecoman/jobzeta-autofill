@@ -41,7 +41,7 @@
   // A press on the button never reaches the page, and is caught here first, at the window. A page that is still starting up
   // (React, on Greenhouse) swallows it on its way down, or draws itself again because of it, taking the button along. And a
   // dialog that closes on any press outside it (YC Work at a Startup's Apply dialog) closed itself.
-  let starting = false, held = null, presses = 0;
+  let starting = false, held = null, presses = 0, last = null;
   const press = () => {
     presses++;
     if (starting || !ui || ui.btn.disabled) return;
@@ -57,9 +57,19 @@
       if (Math.hypot(e.clientX - held.x, e.clientY - held.y) <= 10) setTimeout(() => presses === before && press(), 300);
       held = null;
     }
-    if (!ours(e, ui?.host)) return;
+    if (!ours(e, ui?.host)) {
+      // The rest of a double click: the button is gone by then, and what is under it on the page was never meant.
+      if (last && e.isTrusted && e.timeStamp - last.at < 600 && Math.hypot(e.clientX - last.x, e.clientY - last.y) <= 10) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      }
+      return;
+    }
     e.stopImmediatePropagation();
-    if (type === "click" && ours(e, ui.btn)) press();
+    if (type === "click" && ours(e, ui.btn)) {
+      if (e.isTrusted && e.detail) last = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+      press();
+    }
   }, true);
   window.addEventListener("pointercancel", () => (held = null), true);
   // Where the button sits: floating at the bottom right (the default), or inside an element the adapter names
