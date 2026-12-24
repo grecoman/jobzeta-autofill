@@ -17,7 +17,7 @@ yourself.
 
 Works on application forms from Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite, BambooHR, Workday, iCIMS, Ashby, Rippling,
 Oracle, SuccessFactors, SmartRecruiters, UKG, ADP, Dayforce, Eightfold, Pinpoint, Recruitee, Breezy, Teamtailor and Gem. Newer
-ones, such as Workday, may leave more of the form for you.
+ones, such as Workday, have had little testing on real forms, so expect to do more yourself.
 
 It never submits an application, creates an account or types a password for you. It is designed to leave signatures and "I agree" or
 "I certify" questions for you to answer. Your details stay in your browser's memory
