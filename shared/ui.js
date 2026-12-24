@@ -140,7 +140,7 @@
   }
   // Show the button only on form pages (the adapter decides what a form page is), never in an iframe.
   function showButton(isForm, spot = null) {
-    if (inFrame) return;
+    if (inFrame || (!ui && !AAF.settled())) return;
     if (isForm || ui) placeButton(isForm ? spot : null);
     if (isForm) ensureUI().host.style.display = "";
     else if (ui) ui.host.style.display = "none";

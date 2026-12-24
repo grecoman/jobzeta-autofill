@@ -93,6 +93,7 @@
       return;
     }
     showButton(A.isFormPage(), A.buttonSpot?.());
+    progress.keep();
     startWhenReady();
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
@@ -117,6 +118,7 @@
   async function startWhenReady() {
     if (!waiting || asked || running) return;
     if (A.isFormPage() && !A.passiveFrame?.()) {
+      if (!AAF.settled(5000)) return; // still loading, and looks it: the panel would make some pages start over
       asked = true;
       const r = await tell("FORM_READY");
       if (!r?.start) return;
@@ -275,7 +277,12 @@
     step: "",
     last: 0,
     shownHere: false,
+    // Put back when the page drew itself again and lost it.
+    keep() {
+      if (this.on && (!inFrame || this.shownHere) && !document.getElementById("aaf-progress")) globalThis.AAF_PROGRESS_PANEL?.({ step: this.step, note: this.note || "" }, { onStop: () => stopFill(), frame: inFrame });
+    },
     async show(step, force) {
+      this.on = true;
       this.step = step;
       AAF.step = step;
       const now = Date.now();
@@ -296,6 +303,7 @@
       }
     },
     end() {
+      this.on = false;
       globalThis.AAF_PROGRESS_PANEL?.({ done: true });
       if (inFrame)
         try {
@@ -378,6 +386,7 @@
     if (opts.fromButton && A.delegateFill?.()) return { delegated: true };
     // That top-level page never fills itself (its own search box isn't the application).
     if (A.passiveFrame?.()) return { passive: true };
+    if (opts.fromButton && running) return { running: true }; // a second press, before the panel has taken its place
     // The first line of every fill says which build is running (1.0.2 unpacked at commit X, or the store's).
     const build = await AAF.buildLine();
     if (build) dbg(build);

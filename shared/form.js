@@ -2419,23 +2419,7 @@
     // uploaded, then the page redraws the box and the file is gone. So: wait for those scripts first, count a file only
     // while the page shows it, attach one that was lost once more, and hand it to the applicant if that fails too.
     // A moment after they've loaded, too: Greenhouse's boxes ignore a file given right after its scripts start.
-    const SETTLE = 1500;
-    // Only its scripts matter: a picture or tracker that never answers keeps a page "loading" for good. When the last one
-    // arrived (0: not all yet).
-    function scriptsAt() {
-      const nav = performance.getEntriesByType("navigation")[0];
-      if (document.readyState === "complete") return nav?.loadEventEnd || 1;
-      if (!nav?.domContentLoadedEventEnd) return 0;
-      const got = new Map(performance.getEntriesByType("resource").map((e) => [e.name, e.responseEnd]));
-      let last = nav.domContentLoadedEventEnd;
-      for (const s of document.querySelectorAll('script[src], link[rel="modulepreload"][href]')) {
-        if (s.noModule) continue;
-        const at = got.get((s.src || s.href).split("#")[0]);
-        if (!at) return 0;
-        last = Math.max(last, at);
-      }
-      return last;
-    }
+    const { scriptsAt, SETTLE } = AAF;
     // Up to 8 s, and never past 25 s from the page's start (one second then).
     const patience = () => Math.max(1000, Math.min(8000, 25000 - performance.now()));
     async function loaded(ms) {

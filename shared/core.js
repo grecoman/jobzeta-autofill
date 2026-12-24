@@ -339,6 +339,34 @@
     }
   };
 
+  // Only its scripts matter: a picture or tracker that never answers keeps a page "loading" for good. When the last one
+  // arrived (0: not all yet).
+  function scriptsAt() {
+    const nav = performance.getEntriesByType("navigation")[0];
+    if (document.readyState === "complete") return nav?.loadEventEnd || 1;
+    if (!nav?.domContentLoadedEventEnd) return 0;
+    const got = new Map(performance.getEntriesByType("resource").map((e) => [e.name, e.responseEnd]));
+    let last = nav.domContentLoadedEventEnd;
+    for (const s of document.querySelectorAll('script[src], link[rel="modulepreload"][href]')) {
+      if (s.noModule) continue;
+      const at = got.get((s.src || s.href).split("#")[0]);
+      if (!at) return 0;
+      last = Math.max(last, at);
+    }
+    return last;
+  }
+  // Ready to have something added to it. A page that finds an element of ours before its own scripts have started throws
+  // itself away and draws again (React, on Greenhouse), taking a click or our panel with it. A script that never comes
+  // holds this up for `limit` ms at most.
+  const SETTLE = 1500;
+  let ready = false;
+  const settled = (limit = 10000) => {
+    if (ready) return true;
+    const at = scriptsAt();
+    if (at && performance.now() - at >= SETTLE) ready = true;
+    return ready || performance.now() >= limit;
+  };
+
   const buildLine = async () => { try { return `Jobzeta Autofill ${chrome.runtime.getManifest().version}`; } catch { return ""; } };
 
   function untilCancel(promise) {
@@ -350,5 +378,5 @@
     });
     return Promise.race([promise, stop]).finally(() => clearInterval(iv));
   }
-  Object.assign(AAF, { cancel, Cancelled, untilCancel, now, delay, focusStep, focused, fillClock, alive, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
+  Object.assign(AAF, { cancel, Cancelled, untilCancel, now, delay, focusStep, focused, fillClock, alive, scriptsAt, SETTLE, settled, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
 })();
