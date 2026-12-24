@@ -16,9 +16,10 @@ issue, or write to help@jobzeta.com. Please leave personal details out of issues
 3. You answer what's left, check it and submit. On a form with several steps you press Next, and the new step fills too.
    When the site confirms it, the job is marked as applied on Jobzeta.
 
-**Written and tested against saved forms:** Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling and Workable (`adapters/`).
-**Newer, less tested:** Oracle, SuccessFactors, Paylocity, UKG, BambooHR, Recruitee, Jobvite, Breezy, Eightfold,
-SmartRecruiters, Teamtailor, Pinpoint, JazzHR, Dayforce and ADP (`adapters/bridge.js`).
+**Supported in this beta:** Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite and BambooHR.
+**Still being tested, may not work on real forms yet:** Workday, iCIMS, Ashby, Rippling, Gem, Oracle, SuccessFactors, UKG,
+Recruitee, Breezy, Eightfold, SmartRecruiters, Teamtailor, Pinpoint, Dayforce and ADP. For Workday and iCIMS the code has only
+been run on made-up pages, not on a real form past sign-up.
 
 ## Your data
 Your details come from jobzeta.com when a fill starts and stay in the browser's memory until you close it; they're never
@@ -39,7 +40,7 @@ folder.
 | `adapters/` | what's particular to each application system |
 
     node --test tests/*.test.js                          # no browser needed
-    node tests/golden.js                                 # 148 saved forms, compared with tests/golden.json
+    node tests/golden.js                                 # 148 made-up forms, compared with tests/golden.json
     node tests/e2e.js                                    # the real extension, from Jobzeta to "applied"
     node tests/frame.js                                  # messages in a form embedded in a company's page
     node tests/history.js                                # a form that already lists your jobs and schools
