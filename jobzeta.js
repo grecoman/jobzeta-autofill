@@ -83,14 +83,14 @@
 
   // { ok, job, tailored } or { error, code }. On any failure nothing old is used: a resume tailored for another job, or
   // another account's details, must never reach a form.
-  async function sync(pages, jobId) {
+  async function sync(pages, jobId, stop) {
     void applied();
     const { standalone } = await chrome.storage.session.get("standalone"); // tests only: a seeded profile, no Jobzeta
     if (standalone) return { ok: true };
     await chrome.storage.session.remove(["profile", "resumeFile", "coverFile"]);
     let r;
     try {
-      r = await fetch(`${ORIGIN}/api/extension/context`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ pages: [...new Set(pages.filter(Boolean))].slice(0, 4), ...(jobId && { jobId }) }), signal: AbortSignal.timeout(15000) });
+      r = await fetch(`${ORIGIN}/api/extension/context`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ pages: [...new Set(pages.filter(Boolean))].slice(0, 4), ...(jobId && { jobId }) }), signal: AbortSignal.any([AbortSignal.timeout(15000), stop].filter(Boolean)) });
     } catch {
       return { code: "offline", error: "Couldn't reach Jobzeta. Check your connection and try again." };
     }
@@ -101,6 +101,7 @@
     if (!ctx?.profile) return { code: "unavailable", error: "Jobzeta couldn't load your details. Try again in a moment." };
     if (!ctx.setupDone) return { code: "setup", error: "Finish your application details on Jobzeta first." };
     const stored = toStored(ctx);
+    if (stop?.aborted) return { code: "stopped", error: "Stopped." };
     await chrome.storage.session.set({ profile: stored.profile, ...(stored.resumeFile && { resumeFile: stored.resumeFile }), ...(stored.coverFile && { coverFile: stored.coverFile }) });
     return { ok: true, job: ctx.job, tailored: !!ctx.resume?.tailored, resume: !!ctx.resume, gaps: gaps(stored.profile) };
   }

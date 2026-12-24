@@ -129,7 +129,7 @@
       // (Greenhouse puts it under the whole job description).
       const first = document.querySelector(AAF.OPEN);
       const top = !first && AAF.formTop?.();
-      if (!res?.error) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
+      if (!res?.error && !res?.stopped) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
     } else if (window.top === window && pressed < 2 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
       pressed++;
@@ -291,13 +291,15 @@
       const note = this.note || "";
       if (!inFrame) {
         globalThis.AAF_PROGRESS_PANEL?.({ step, note }, { onStop: () => stopFill() });
+        // The shortcut and the popup know from this that there is something to stop.
+        if (force) chrome.runtime.sendMessage({ type: "FILL_PROGRESS", data: { step } }).catch(() => {});
         return;
       }
       let shown = false;
       try {
         shown = !!(await chrome.runtime.sendMessage({ type: "FILL_PROGRESS", data: { step, note } }))?.shown;
       } catch {}
-      if (!shown) {
+      if (!shown && this.on) {
         globalThis.AAF_PROGRESS_PANEL?.({ step, note }, { onStop: () => stopFill(), frame: true });
         this.shownHere = true;
       }
@@ -305,10 +307,9 @@
     end() {
       this.on = false;
       globalThis.AAF_PROGRESS_PANEL?.({ done: true });
-      if (inFrame)
-        try {
-          chrome.runtime.sendMessage({ type: "FILL_PROGRESS", data: { done: true } }).catch(() => {});
-        } catch {}
+      try {
+        chrome.runtime.sendMessage({ type: "FILL_PROGRESS", data: { done: true } }).catch(() => {});
+      } catch {}
     },
   };
   // The current step's name for the panel and the stop log ("Skills 34/89"); adapters call it too.
@@ -324,6 +325,8 @@
     if (!running) return false;
     AAF.stoppedByUser = true;
     if (!AAF.cancel.reason) AAF.cancel.reason = "stopped by user";
+    // iCIMS reloads the page with the resume, and would go on filling there.
+    try { sessionStorage.removeItem("aaf-icims-continue"); } catch {}
     return true;
   }
   AAF.stopFill = stopFill;
@@ -352,6 +355,9 @@
     if ((unsaid.length || AAF.jobzetaResume) && !stopped && !AAF.run.toastNote) {
       AAF.run.toastNote = [AAF.jobzetaResume, unsaid.length && `Not in your Jobzeta profile yet: ${unsaid.join(", ")}.`].filter(Boolean).join(" ");
     }
+    // Stopped: the files that are on the form are said apart from the answers.
+    const attached = stopped ? ["resume", "cover letter"].filter((w) => !AAF.run.missing?.has(w) && (AAF.run.filled.has(w) || AAF.run.kept.has(w))) : [];
+    if (attached.length) stats.attached = attached;
     // A cookie notice over the whole page hides the filled form until it's answered (Workable, on a first visit). Theirs to answer.
     const over = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
     const cookies = over && !over.closest("form") && [...document.querySelectorAll("button")].some((b) => AAF.visible(b) && /^(decline|reject|accept|allow)( all)?( cookies)?$/.test(norm(b.innerText || "")));
@@ -364,7 +370,7 @@
     const traps = document.querySelectorAll('[data-wdaf="trap"]').length;
     if (traps) dbg(`possible AI-detection traps: ${traps} (red), leave them blank`);
     const honesty = document.querySelectorAll('[data-wdaf="honesty"]').length;
-    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(missing.length ? { files: stats.files, boxes } : {}), ...(optional ? { optional } : {}), ...(traps ? { traps } : {}), ...(honesty ? { honesty, honestyOpen: document.querySelectorAll("[data-wdaf-must]").length } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
+    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(missing.length ? { files: stats.files, boxes } : {}), ...(optional ? { optional } : {}), ...(traps ? { traps } : {}), ...(honesty ? { honesty, honestyOpen: document.querySelectorAll("[data-wdaf-must]").length } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true, attached } : {}) };
     const onAction = AAF.run.toastAction?.run;
     AAF.noteFill?.(stats);
     AAF.hideToast?.();
@@ -409,23 +415,11 @@
     }
     running = true;
     AAF.stepFill = !!opts.nextStep;
-    // Said at once: the details can take a while to come.
     AAF.stoppedByUser = false;
-    progress.note = "";
-    progress.show("Starting", true);
-    // Details and resume for this job, from Jobzeta. Without them nothing is filled.
-    const from = await chrome.runtime.sendMessage({ type: "JOBZETA_SYNC" }).catch(() => null);
-    if (!from?.ok) {
-      running = false;
-      progress.end();
-      const error = from?.error || "Jobzeta couldn't load your details. Try again in a moment.";
-      toast(error, 8000);
-      return { error, code: from?.code };
-    }
-    AAF.jobzetaGaps = from.gaps || [];
-    // Which resume went in, whenever it isn't one tailored for this job.
-    AAF.jobzetaResume = !from.resume || from.tailored ? "" : from.job ? "Used your standard resume: you haven't tailored one for this job." : "Used your standard resume: this job isn't in your saved jobs on Jobzeta.";
-    AAF.filling = true; // our own label clicks can fire trusted change events
+    AAF.filledThisRun = [];
+    AAF.run = { filled: new Set(), kept: new Set(), extra: 0, handled: new Set(), noMatch: new Set(), startedAt: Date.now() };
+    AAF.reloading = false;
+    AAF.jobzetaResume = "";
     // The page / step changing under the run (Workday's next step, a new URL) cancels it.
     const stepOf = () => A.stepKey?.() || location.pathname + location.search;
     const startStep = stepOf();
@@ -435,9 +429,33 @@
     const u = ensureUI();
     u.btn.disabled = true;
     u.btn.style.display = "none"; // the "Autofilling…" panel with its Stop button takes its place
-    let runStats = null;
+    let runStats = null, began = false;
     try {
+      // Said at once: the details can take a while to come.
+      progress.note = "";
+      progress.show("Starting", true);
+      // Details and resume for this job, from Jobzeta. Without them nothing is filled. Stop ends the wait there and then: a
+      // reply that comes later belongs to no fill.
+      let from;
+      try {
+        from = await AAF.untilCancel(chrome.runtime.sendMessage({ type: "JOBZETA_SYNC" }).catch(() => null));
+        AAF.checkStop();
+      } catch (e) {
+        chrome.runtime.sendMessage({ type: "JOBZETA_DROP" }).catch(() => {});
+        throw e;
+      }
+      if (!from?.ok) {
+        const error = from?.error || "Jobzeta couldn't load your details. Try again in a moment.";
+        toast(error, 8000);
+        return { error, code: from?.code };
+      }
+      began = true;
+      AAF.jobzetaGaps = from.gaps || [];
+      // Which resume went in, whenever it isn't one tailored for this job.
+      AAF.jobzetaResume = !from.resume || from.tailored ? "" : from.job ? "Used your standard resume: you haven't tailored one for this job." : "Used your standard resume: this job isn't in your saved jobs on Jobzeta.";
+      AAF.filling = true; // our own label clicks can fire trusted change events
       await loadState();
+      AAF.checkStop();
       const p = state.profile;
       const stats = { filled: 0, kept: 0, review: 0, needs: 0 };
       runStats = stats;
@@ -445,9 +463,6 @@
       trapCache = new WeakMap();
       document.querySelectorAll("[data-wdaf-gave-up]").forEach((c) => delete c.dataset.wdafGaveUp);
       namedLogged.clear();
-      AAF.filledThisRun = [];
-      AAF.run = { filled: new Set(), kept: new Set(), extra: 0, handled: new Set(), noMatch: new Set(), startedAt: Date.now() };
-      AAF.reloading = false;
       const tFill = AAF.fillClock.start();
 
       AAF.setStep("Resume and sections");
@@ -845,7 +860,7 @@
         AAF.cancel.reason = ""; // the cleanup below may wait
         dbg(`fill stopped by user at ${at}`);
         try {
-          await Promise.race([Promise.resolve(A.closePopups?.()), new Promise((r) => setTimeout(r, 1500))]);
+          if (began) await Promise.race([Promise.resolve(A.closePopups?.()), new Promise((r) => setTimeout(r, 1500))]);
         } catch {}
         AAF.noLearnUntil = Date.now() + 3000;
         const stats = await finishRun(runStats || { filled: 0, kept: 0, review: 0, needs: 0 }, true);

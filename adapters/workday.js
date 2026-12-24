@@ -1701,9 +1701,14 @@
     return false;
   }
   // The end of the fill: a resume this page doesn't show is the applicant's to attach.
-  function checkFiles() {
+  async function checkFiles({ stopped } = {}) {
     for (const rec of AAF.run?.files || []) {
-      if (rec.shown()) continue;
+      // Stopped just after it went in: a moment for its name to show.
+      for (const until = Date.now() + 2000; stopped && !rec.shown() && Date.now() < until; ) await AAF.delay(100);
+      if (rec.shown()) {
+        if (!AAF.run.kept.has(rec.what)) AAF.countFill(rec.what);
+        continue;
+      }
       AAF.run.filled.delete(rec.what);
       dbg("resume: not shown on the form, left for you");
       const c = [rec.section, document.querySelector('[data-automation-id*="drop" i]')?.parentElement].find((x) => x?.isConnected && visible(x));
@@ -1758,6 +1763,7 @@
     const replaced = (ok) => ok && prior.old && dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);
     const dt = new DataTransfer();
     dt.items.add(dataUrlToFile(resumeFile));
+    AAF.checkStop();
     // Looked for again when the fill ends.
     AAF.checkFiles = checkFiles;
     AAF.run.files = [{ what: "resume", file: resumeFile, input, section, shown: uploaded }];
@@ -1792,6 +1798,7 @@
       dbg("resume: no drop zone found", [...document.querySelectorAll('[data-automation-id*="drop" i], [data-automation-id*="file" i]')].map((e) => e.getAttribute("data-automation-id")));
       return false;
     }
+    AAF.checkStop();
     for (const t of ["dragenter", "dragover", "drop"])
       zone.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
     const ok = !!((await waitFor(uploaded, 3000)) || (took() && (await waitFor(uploaded, 17000))));

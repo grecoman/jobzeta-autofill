@@ -109,8 +109,12 @@
   // previous step kept going for 89 skills after the page had changed).
   class Cancelled extends Error {}
   const cancel = { reason: "" };
-  async function sleep(ms) {
+  // Right before anything that can't be taken back (a file, a click, an answer): nothing goes in once Stop was pressed.
+  const checkStop = () => {
     if (cancel.reason) throw new Cancelled(cancel.reason);
+  };
+  async function sleep(ms) {
+    checkStop();
     if (pause.depth > 0) await waitActive();
     await delay(ms);
     if (cancel.reason) throw new Cancelled(cancel.reason);
@@ -238,6 +242,7 @@
     return cur && cur === r.v ? r : null;
   };
   async function setField(f, v) {
+    checkStop();
     AAF.handled(f);
     if (v == null || v === "") {
       dbg("skip", `[${f.type}]`, f.label || f.id, "skipped (blank in profile)");
@@ -383,5 +388,5 @@
     });
     return Promise.race([promise, stop]).finally(() => clearInterval(iv));
   }
-  Object.assign(AAF, { cancel, Cancelled, untilCancel, now, delay, focusStep, focused, fillClock, alive, scriptsAt, settleLeft, settled, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
+  Object.assign(AAF, { cancel, Cancelled, checkStop, untilCancel, now, delay, focusStep, focused, fillClock, alive, scriptsAt, settleLeft, settled, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
 })();

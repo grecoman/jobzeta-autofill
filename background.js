@@ -134,6 +134,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => chrome.notifications.clear(`t
 
 const reply = (p, sendResponse, failed) => (Promise.resolve(p).then(sendResponse, () => sendResponse(failed)), true);
 const fromSite = (s, send, fn) => (s.url?.startsWith(JOBZETA.ORIGIN + "/") && s.frameId === 0 ? reply(fn(), send, { ok: false, error: "The form couldn't be opened." }) : void send({ ok: false }));
+const syncing = new Map(); // tabId -> AbortController of the details on their way
 const HANDLERS = {
   // An unthrottled timer for content scripts in hidden tabs (shared/core.js delay()).
   WAKE: (msg, s, send) => (setTimeout(() => send(true), Math.min(Math.max(msg.ms || 0, 4), 60000)), true),
@@ -173,15 +174,22 @@ const HANDLERS = {
     await withTabs((t) => { if (t[s.tab.id]) t[s.tab.id].start = false; });
     await formClosed(s.tab.id);
   })(),
+  // Stopped while they were still on their way: they're dropped when they come, so they can't replace a newer fill's.
+  JOBZETA_DROP: (msg, s) => void syncing.get(s.tab.id)?.abort(),
   // The start of every fill: this applicant's details, and the resume for this job.
   JOBZETA_SYNC: (msg, s, send) => reply((async () => {
+    syncing.get(s.tab.id)?.abort();
+    const stop = new AbortController();
+    syncing.set(s.tab.id, stop);
     const r = await tabRecord(s.tab.id);
     const page = JZ_HOSTS.jobKey(s.url || s.tab.url);
     // The job this tab was opened for: on its own page, or (a careers page that leads to the form elsewhere) for the fill
     // that opening started. Never on another posting of the same site: that would attach the wrong tailored resume.
     const site = (k) => k.split("/")[0];
     const jobId = r?.jobId && (r.page === page || (r.auto && site(r.page) !== site(page))) ? r.jobId : undefined;
-    const res = await JOBZETA.sync([s.tab.url, s.url], jobId);
+    const res = await JOBZETA.sync([s.tab.url, s.url], jobId, stop.signal);
+    if (syncing.get(s.tab.id) === stop) syncing.delete(s.tab.id);
+    if (stop.signal.aborted) return { code: "stopped", error: "Stopped." };
     await withTabs((t) => {
       // The role it was opened for stays (the same posting can be listed twice); any other posting starts afresh.
       if (res.job) t[s.tab.id] = { ...(jobId && t[s.tab.id]), jobId: jobId ?? res.job.id, company: res.job.company, page, at: Date.now() };

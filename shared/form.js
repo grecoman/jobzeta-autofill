@@ -2438,6 +2438,11 @@
     const boxOf = (input) => input.closest('[role="group"]') || input.closest(cfg.fileBoxSel) || input.parentElement;
     // rec: { what, file, input, find() (its file box now), shown() (its name is on the page) }
     function giveFile(rec, input) {
+      AAF.checkStop();
+      // Known from here on, whatever happens next: Stop, or the end of the fill, says whether it's on the form.
+      if (cfg.resumeOnFile && rec.what === "resume") rec.own = true;
+      const files = (AAF.run.files ||= []);
+      if (!files.includes(rec)) files.push(rec);
       Object.assign(rec, { input, at: Date.now(), now: performance.now(), took: false, tries: (rec.tries || 0) + 1 });
       const box = boxOf(input);
       rec.box = box;
@@ -2494,7 +2499,13 @@
     async function checkFiles({ stopped } = {}) {
       // Stopped by the applicant: no more waiting or attaching, only what is and isn't there.
       if (stopped) {
-        for (const rec of AAF.run?.files || []) if (!onForm(rec)) leaveFile(rec);
+        // A file that went in just before gets a moment to show its name.
+        const files = AAF.run?.files || [], until = Date.now() + 2000;
+        while (Date.now() < until && files.some((rec) => !onForm(rec))) await AAF.delay(100);
+        for (const rec of files) {
+          if (onForm(rec)) AAF.countFill(rec.what);
+          else leaveFile(rec, true);
+        }
         return;
       }
       // A page still loading when the fill began: its files waited until now, for a first try that counts (25 s from the
@@ -2526,12 +2537,12 @@
       }
     }
     // Not on the form, as far as anyone can see: outlined, and named in the closing message.
-    function leaveFile(rec) {
+    function leaveFile(rec, unsure = rec.took) {
       AAF.run.filled.delete(rec.what);
       const now = rec.find?.();
       const c = [rec.box, now && (now.closest(cfg.fileBoxSel) || now.parentElement), rec.what === "resume" && resumeSection()].find((x) => x?.isConnected && visible(x)) || now?.parentElement;
       if (!rec.own) dbg(`${rec.what}: not shown on the form, left for you`);
-      AAF.missing(rec.what, c, rec.took);
+      AAF.missing(rec.what, c, unsure);
       if (c) {
         mark({ c, id: rec.what, label: rec.what === "resume" ? "Resume" : "Cover letter" }, "needs");
         // A slow upload that gets there after all: its name appears, and the outline goes.
@@ -2643,6 +2654,7 @@
       const onLeave = () => (leaving = true);
       addEventListener("beforeunload", onLeave);
       addEventListener("pagehide", onLeave);
+      AAF.checkStop();
       cfg.beforeUpload?.();
       // Never click "Attach" / "Upload File": it opens the OS file dialog. Set the input's files directly.
       rec.shown = uploaded;
@@ -2660,10 +2672,9 @@
       // Looked for again when the fill ends (shared/main.js). iCIMS decides about its own file on record.
       if (!cfg.resumeOnFile) {
         if (!ok) ok = !!(await giveAgain(rec));
-        (AAF.run.files ||= []).push(rec);
       }
       const settled = await cfg.afterUploadSettled?.();
-      if (cfg.resumeOnFile) (AAF.run.files ||= []).push(Object.assign(rec, { own: true, failed: settled?.ok === false }));
+      if (cfg.resumeOnFile) rec.failed = settled?.ok === false;
       if (!settled?.quiet) dbg(`resume: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
       if (ok && prior.old && prior.state !== "replacing") dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);
       return ok;
@@ -2696,7 +2707,6 @@
       giveFile(rec, input);
       let ok = !!(await waitFor(() => showing(rec) || lost(rec) || (Date.now() - rec.at > 2000 && plain(rec)), 5000)) && !(lost(rec) && !showing(rec));
       if (!ok) ok = !!(await giveAgain(rec));
-      (AAF.run.files ||= []).push(rec);
       dbg(`cover letter: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
       return ok;
     }
@@ -3101,12 +3111,12 @@
       if (up) {
         AAF.countFill("resume");
         // The portal may parse the resume and re-render parts of the form; let it settle first.
-        dbg(`resume: waited ${await waitQuiet(formRoot())} ms for the form to settle`);
+        dbg(`resume: waited ${await AAF.untilCancel(waitQuiet(formRoot()))} ms for the form to settle`);
         if (cfg.afterUpload) dbg(await cfg.afterUpload());
       }
       if (!again("cover letter") && (await uploadCover())) {
         AAF.countFill("cover letter");
-        await waitQuiet(formRoot());
+        await AAF.untilCancel(waitQuiet(formRoot()));
       }
     }
     // Education runs AFTER the main pass (fillLate), well past the re-render that follows a resume upload, and its

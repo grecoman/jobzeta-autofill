@@ -6,7 +6,7 @@
 //     activeTab grant from the popup / Alt+Shift+F. Nothing else is ever injected into the top page.
 // It must not use anything outside itself (chrome.scripting serializes the function).
 //
-// data: { filled, kept, needs, blue, site, note, action, traps, honesty, honestyOpen, stopped, files: [{ what, unsure }], boxes }
+// data: { filled, kept, needs, blue, site, note, action, traps, honesty, honestyOpen, stopped, files: [{ what, unsure }], boxes, attached }
 //       (needs counts honestyOpen too, and `boxes`, the outlined boxes of the files that didn't attach)
 // opts: { onShow } goes to the first field left for the person, false when none is (without it, the background asks the
 //                  frame that filled);
@@ -18,7 +18,9 @@
   if (globalThis.AAF_DONE_TOAST) return;
   globalThis.AAF_DONE_TOAST = function showDoneToast(data, opts = {}) {
     const ID = "aaf-done-toast";
-    document.getElementById(ID)?.remove();
+    const old = document.getElementById(ID);
+    old?.__aafClose?.();
+    old?.remove();
     document.getElementById("aaf-progress")?.remove(); // the "Autofilling…" panel gives way to this toast
     const host = document.createElement("div");
     host.id = ID;
@@ -76,13 +78,15 @@
       acts.appendChild(b);
     };
     const n = (v) => Number(v) || 0;
-    const total = n(data.filled) + n(data.kept), many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
+    const attached = data.attached || []; // stopped: these files, apart from the answers
+    const total = Math.max(0, n(data.filled) + n(data.kept) - attached.length), many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
     const head = document.createElement("div");
     head.className = "head";
     if (!total) head.style.color = "#14231b"; // green is for something done
-    head.textContent = data.stopped ? `Stopped. ${many(total, "answer", "answers")} filled so far` : total ? `${many(total, "answer", "answers")} filled` : "Nothing to fill on this page";
+    head.textContent = data.stopped ? (total ? `Stopped. ${many(total, "answer", "answers")} filled so far` : "Stopped. No answers filled") : total ? `${many(total, "answer", "answers")} filled` : "Nothing to fill on this page";
     box.appendChild(head);
-    if (total) line("Check the form, then finish it yourself.", null, "mut");
+    if (attached.length) line(`Your ${attached.join(" and ")} ${attached.length > 1 ? "are" : "is"} attached.`, null, "mut");
+    if (total || attached.length) line("Check the form, then finish it yourself.", null, "mut");
     const files = data.files || [], asks = Math.max(0, n(data.needs) - n(data.boxes));
     for (const f of files) line(f.unsure ? `Your ${f.what} may not have attached: check it` : `Your ${f.what} didn’t attach: add it yourself`, ["dashed", "#b98a2f"]);
     if (asks) line(`${many(asks, "question needs", "questions need")} you`, ["dashed", "#b98a2f"]);
@@ -119,6 +123,7 @@
       marks?.remove();
       host.remove();
     };
+    host.__aafClose = close;
     root.querySelector(".x").addEventListener("click", close);
     // Counted from when it can be seen: a form filled in a background tab still has its message when they get there.
     // Stays while the pointer or the keyboard is on it.
@@ -192,6 +197,10 @@
       return true;
     }
     if (!host) {
+      // The last fill's message makes way.
+      const old = document.getElementById("aaf-done-toast");
+      old?.__aafClose?.();
+      old?.remove();
       host = document.createElement("div");
       host.id = ID;
       host.style.cssText = "position:fixed;top:16px;right:16px;z-index:2147483647;";

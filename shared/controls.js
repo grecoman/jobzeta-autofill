@@ -261,6 +261,7 @@ async function clearOldUpload(box, mine, log) {
     log(`resume: "${old.name}" is listed (not your "${mine}") and has no delete button; uploading yours`);
     return { state: "none", old: old.name };
   }
+  AAF.checkStop();
   AAF.click(old.del);
   const gone = await AAF.waitFor(() => !uploadedFiles(box).some((x) => x.name === old.name), 3000);
   if (!gone) {
