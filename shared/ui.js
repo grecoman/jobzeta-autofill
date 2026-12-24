@@ -34,15 +34,34 @@
       </style>
       <div class="wrap"><div class="toast" role="status"></div><button type="button"><svg class="mark" aria-hidden="true" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#111"/><g transform="translate(29.5 22.1)"><path fill="#fff" d="M0 0H11V20.01H0ZM11 20A15.5 14.8 0 0 1 -4.5 34.8H-9.5V25.2H-4.5A4.5 5.2 0 0 0 0 20Z"/><path fill="#18a35a" d="M0 -16H11V-5H0Z"/></g></svg>Fill this form</button></div>`;
     document.documentElement.appendChild(host);
-    // A press on the button never reaches the page: a dialog that closes on any pointerdown outside it (YC Work at
-    // a Startup's Radix Apply dialog) closed itself when the button was clicked, leaving nothing to fill. Every
-    // portal; the click itself still runs the fill.
-    for (const type of ["pointerdown", "mousedown", "touchstart"]) host.addEventListener(type, (e) => e.stopPropagation());
     const btn = root.querySelector("button");
-    btn.addEventListener("click", () => AAF.fillPage({ fromButton: true }));
     ui = { host, btn, toast: root.querySelector(".toast") };
     return ui;
   }
+  // A press on the button never reaches the page, and is caught here first, at the window. A page that is still starting up
+  // (React, on Greenhouse) swallows it on its way down, or draws itself again because of it, taking the button along. And a
+  // dialog that closes on any press outside it (YC Work at a Startup's Apply dialog) closed itself.
+  let starting = false, held = null, presses = 0;
+  const press = () => {
+    presses++;
+    if (starting || !ui || ui.btn.disabled) return;
+    starting = true;
+    Promise.resolve(AAF.fillPage({ fromButton: true })).catch(() => {}).finally(() => (starting = false));
+  };
+  const ours = (e, el) => !!el && e.composedPath().includes(el);
+  for (const type of ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend", "click", "keydown", "keyup"]) window.addEventListener(type, (e) => {
+    if (type === "pointerdown") held = e.isTrusted && e.button === 0 && ours(e, ui?.btn) ? { x: e.clientX, y: e.clientY } : null;
+    // The button moved, or was drawn again, between down and up: no click comes, and it was pressed all the same.
+    if (type === "pointerup" && held && e.isTrusted) {
+      const before = presses;
+      if (Math.hypot(e.clientX - held.x, e.clientY - held.y) <= 10) setTimeout(() => presses === before && press(), 300);
+      held = null;
+    }
+    if (!ours(e, ui?.host)) return;
+    e.stopImmediatePropagation();
+    if (type === "click" && ours(e, ui.btn)) press();
+  }, true);
+  window.addEventListener("pointercancel", () => (held = null), true);
   // Where the button sits: floating at the bottom right (the default), or inside an element the adapter names
   // (`buttonSpot()`: { parent, before }), so a click on it counts as inside that element (YC's Apply dialog). It
   // goes back to floating when the spot is gone (the dialog closed and took the button with it).

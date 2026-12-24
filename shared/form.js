@@ -2419,7 +2419,7 @@
     // uploaded, then the page redraws the box and the file is gone. So: wait for those scripts first, count a file only
     // while the page shows it, attach one that was lost once more, and hand it to the applicant if that fails too.
     // A moment after they've loaded, too: Greenhouse's boxes ignore a file given right after its scripts start.
-    const { scriptsAt, SETTLE } = AAF;
+    const { scriptsAt, settleLeft } = AAF;
     // Up to 8 s, and never past 25 s from the page's start (one second then).
     const patience = () => Math.max(1000, Math.min(8000, 25000 - performance.now()));
     async function loaded(ms) {
@@ -2430,16 +2430,20 @@
         if (step) AAF.setStep?.(step);
         if (!ok) return false;
       }
-      const end = scriptsAt();
-      const left = end ? SETTLE - (performance.now() - end) : 0;
-      if (left > 0) await sleep(left);
+      const end = performance.now() + Math.max(ms, 1500);
+      for (let left; (left = Math.min(settleLeft(), end - performance.now())) > 0; ) await sleep(left);
       return true;
     }
+    const words = (el) => (el.innerText || "").replace(/\s+/g, " ").trim();
+    const boxOf = (input) => input.closest('[role="group"]') || input.closest(cfg.fileBoxSel) || input.parentElement;
     // rec: { what, file, input, find() (its file box now), shown() (its name is on the page) }
     function giveFile(rec, input) {
       Object.assign(rec, { input, at: Date.now(), now: performance.now(), took: false, tries: (rec.tries || 0) + 1 });
-      const box = input.closest('[role="group"]') || input.closest(cfg.fileBoxSel) || input.parentElement;
+      const box = boxOf(input);
       rec.box = box;
+      rec.said = words(box);
+      rec.form = input.form;
+      gave.push(rec.now);
       // A form that is listening answers at once: it empties the input or redraws its box. That file is on its way, however
       // long its name takes to appear, and must not be sent twice.
       const obs = new MutationObserver(() => { rec.took ||= Date.now() - rec.at < 400; });
@@ -2465,17 +2469,34 @@
     const given = new Set();
     const again = (what) => AAF.stepFill && given.has(what);
     // Gone, or still in an unseen box five seconds on with no sign that the page noticed: nothing changed, nothing was sent.
-    const sent = (rec) => performance.getEntriesByType("resource").some((e) => /fetch|xmlhttprequest|beacon/.test(e.initiatorType) && e.startTime >= rec.now && e.startTime < rec.now + 1000);
+    let gave = []; // when each file went in: what is sent after the next one may be that one's
+    const sent = (rec, ms = 1000) => performance.getEntriesByType("resource").some((e) => /fetch|xmlhttprequest|beacon/.test(e.initiatorType) && e.startTime >= rec.now && e.startTime < Math.min(rec.now + ms, ...gave.filter((t) => t > rec.now)));
+    // A page still starting up redraws the box as well (or the whole form), and that looks like taking the file. Not so if, 15
+    // seconds on, the box still holds it (or the new form's box is empty), says what it said before, and nothing was sent.
+    const ignored = (rec) => {
+      if (!rec.took || rec.seen || Date.now() - rec.at < 15000 || sent(rec, 15000)) return false;
+      const input = holds(rec) ? rec.input : rec.form && !rec.form.isConnected && rec.find();
+      if (!input || (input !== rec.input && input.files.length) || inSight(input)) return false;
+      const box = boxOf(input);
+      return words(box) === rec.said && !box.querySelector('progress, [role="progressbar"], [aria-busy="true"]');
+    };
     const lost = (rec) => !rec.took && !rec.seen && (holds(rec) ? Date.now() - rec.at > 4800 && !inSight(rec.input) && !sent(rec) : Date.now() - rec.at > 400);
     async function giveAgain(rec) {
-      const input = rec.tries < 2 && lost(rec) && (await waitFor(() => rec.find(), 3000));
+      if (rec.tries >= 2 || !lost(rec)) return onForm(rec);
+      await loaded(patience());
+      const input = lost(rec) && (await waitFor(() => rec.find(), 3000));
       if (!input || (input.files?.length && input !== rec.input) || onForm(rec)) return onForm(rec);
       dbg(`${rec.what}: the page didn't take the file; attaching it once more`);
       giveFile(rec, input);
       return !!(await waitFor(() => onForm(rec), 5000));
     }
     // The end of the fill: every file it attached is looked for again.
-    async function checkFiles() {
+    async function checkFiles({ stopped } = {}) {
+      // Stopped by the applicant: no more waiting or attaching, only what is and isn't there.
+      if (stopped) {
+        for (const rec of AAF.run?.files || []) if (!onForm(rec)) leaveFile(rec);
+        return;
+      }
       // A page still loading when the fill began: its files waited until now, for a first try that counts (25 s from the
       // page's start at most).
       if (AAF.run?.filesLate) {
@@ -2483,39 +2504,50 @@
         await loaded(Math.max(1000, 25000 - performance.now()));
         await attachFiles();
       }
+      // No box for it then (the page was drawing itself), but one now.
+      if (AAF.run?.noInput && !cfg.resumeOnFile && !again("resume") && document.querySelector('input[type="file"]')) {
+        AAF.run.noInput = false;
+        if (await uploadResume()) AAF.countFill("resume");
+      }
       for (const rec of AAF.run?.files || []) {
         // iCIMS: its own check already said whether the file on record is this one.
         if (rec.own && !rec.failed && (plain(rec) || named(rec))) continue;
         if (!rec.own && !named(rec)) await loaded(patience());
         if (rec.own) dbg("resume: still not shown on the form, left for you");
-        else if (rec.took && !rec.seen) await waitFor(() => onForm(rec), Math.max(0, rec.at + 15000 - Date.now()));
-        else if (!onForm(rec)) await giveAgain(rec);
+        else {
+          if (rec.took && !rec.seen) await waitFor(() => onForm(rec), Math.max(0, rec.at + 15000 - Date.now()));
+          if (ignored(rec)) rec.took = false;
+          if (!rec.took && !onForm(rec)) await giveAgain(rec);
+        }
         const ok = rec.own ? false : rec.seen ? named(rec) || holds(rec) : onForm(rec);
         if (ok || rec.took) given.add(rec.what);
         if (ok) { AAF.countFill(rec.what); continue; }
-        AAF.run.filled.delete(rec.what);
-        const now = rec.find?.();
-        const c = [rec.box, now && (now.closest(cfg.fileBoxSel) || now.parentElement), rec.what === "resume" && resumeSection()].find((x) => x?.isConnected && visible(x)) || now?.parentElement;
-        if (!rec.own) dbg(`${rec.what}: not shown on the form, left for you`);
-        if (c) (AAF.run.lost ||= new Set()).add(c); // theirs to attach, even where the form calls it optional
-        if (c) {
-          mark({ c, id: rec.what, label: rec.what === "resume" ? "Resume" : "Cover letter" }, "needs");
-          // A slow upload that gets there after all: its name appears, and the outline goes.
-          if (!rec.own) {
-            const until = Date.now() + 120000, t = setInterval(() => {
-              if (Date.now() > until || !c.isConnected || c.dataset.wdaf !== "needs") return clearInterval(t);
-              if (named(rec)) { clearInterval(t); AAF.unmark(c); dbg(`${rec.what}: it shows now`); }
-            }, 1000);
-          }
+        leaveFile(rec);
+      }
+    }
+    // Not on the form, as far as anyone can see: outlined, and named in the closing message.
+    function leaveFile(rec) {
+      AAF.run.filled.delete(rec.what);
+      const now = rec.find?.();
+      const c = [rec.box, now && (now.closest(cfg.fileBoxSel) || now.parentElement), rec.what === "resume" && resumeSection()].find((x) => x?.isConnected && visible(x)) || now?.parentElement;
+      if (!rec.own) dbg(`${rec.what}: not shown on the form, left for you`);
+      AAF.missing(rec.what, c, rec.took);
+      if (c) {
+        mark({ c, id: rec.what, label: rec.what === "resume" ? "Resume" : "Cover letter" }, "needs");
+        // A slow upload that gets there after all: its name appears, and the outline goes.
+        if (!rec.own) {
+          const until = Date.now() + 120000, t = setInterval(() => {
+            if (Date.now() > until || !c.isConnected || c.dataset.wdaf !== "needs") return clearInterval(t);
+            if (named(rec)) { clearInterval(t); AAF.unmark(c); dbg(`${rec.what}: it shows now`); }
+          }, 1000);
         }
-        else AAF.run.toastNote = [`Your ${rec.what} may not have attached: add it yourself.`, AAF.run.toastNote].filter(Boolean).join(" ");
       }
     }
 
     // Another resume is on this form and couldn't be replaced: outlined, or it would go out unnoticed.
     const leaveResume = (c) => {
       if (!c?.isConnected) return false;
-      (AAF.run.lost ||= new Set()).add(c);
+      AAF.missing("resume", c);
       mark({ c, id: "resume", label: "Resume" }, "needs");
       return false;
     };
@@ -2567,6 +2599,7 @@
       }
       if (!input) {
         inputs = fileInputs();
+        AAF.run.noInput = true;
         if (!inputs.length && !prior) return false; // no upload on this form
         dbg(`resume: no resume file input (${inputs.length} file inputs: ${show(inputs.map((i) => i.id || i.name))})`);
         return false;

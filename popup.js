@@ -22,5 +22,5 @@ $("fill").addEventListener("click", async () => {
     return status(res.error, true);
   }
   $("key").hidden = !(res?.filled + (res?.kept || 0) > 0);
-  status(res && "filled" in res ? `${res.filled + (res.kept || 0)} filled. ${res.needs ? `${res.needs} need${res.needs === 1 ? "s" : ""} your answer.` : "Check it, then finish it yourself."}` : "Filling the form on the page.");
+  status(res && "filled" in res ? `${res.filled + (res.kept || 0)} filled. ${res.files?.some((f) => f.what === "resume") ? "Check your resume: it may not have attached. " : ""}${res.needs ? `${res.needs} need${res.needs === 1 ? "s" : ""} your answer.` : "Check it, then finish it yourself."}` : "Filling the form on the page.");
 });

@@ -358,12 +358,17 @@
   // Ready to have something added to it. A page that finds an element of ours before its own scripts have started throws
   // itself away and draws again (React, on Greenhouse), taking a click or our panel with it. A script that never comes
   // holds this up for `limit` ms at most.
-  const SETTLE = 1500;
+  // On a slow computer they are still starting up long after that: then until CALM ms have passed without a long task. A
+  // fast one has none by then, and waits no longer than before.
+  const SETTLE = 1500, CALM = 700;
+  let busyAt = 0;
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.duration >= 100) busyAt = Math.max(busyAt, e.startTime + e.duration); }).observe({ type: "longtask", buffered: true }); } catch {}
+  // How long until then (0: now), once its scripts are here.
+  const settleLeft = () => Math.max(0, scriptsAt() + SETTLE - performance.now(), busyAt + CALM - performance.now());
   let ready = false;
   const settled = (limit = 10000) => {
     if (ready) return true;
-    const at = scriptsAt();
-    if (at && performance.now() - at >= SETTLE) ready = true;
+    if (scriptsAt() && !settleLeft()) ready = true;
     return ready || performance.now() >= limit;
   };
 
@@ -378,5 +383,5 @@
     });
     return Promise.race([promise, stop]).finally(() => clearInterval(iv));
   }
-  Object.assign(AAF, { cancel, Cancelled, untilCancel, now, delay, focusStep, focused, fillClock, alive, scriptsAt, SETTLE, settled, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
+  Object.assign(AAF, { cancel, Cancelled, untilCancel, now, delay, focusStep, focused, fillClock, alive, scriptsAt, settleLeft, settled, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
 })();

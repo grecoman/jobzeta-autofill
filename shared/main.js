@@ -335,7 +335,7 @@
   // The Done toast (or "Stopped.") with the counts so far; also relayed to the top frame for embedded forms.
   AAF.lookAgain = () => { try { AAF.lastLook(A); } catch (e) { dbg(`last look failed: ${e.message}`); } };
   async function finishRun(stats, stopped) {
-    if (!stopped) await AAF.checkFiles?.();
+    await AAF.checkFiles?.({ stopped });
     stats.filled = AAF.run.filled.size + AAF.run.extra;
     stats.kept = AAF.run.kept.size;
     let optional = 0;
@@ -343,8 +343,12 @@
     stats.needs = document.querySelectorAll(AAF.OPEN).length;
     stats.blue = document.querySelectorAll('[data-wdaf="review"]').length;
     stats.review = stats.blue;
+    // A resume that didn't attach is said by name. `boxes`: how many of those left for the person are these files' boxes.
+    const missing = [...(AAF.run.missing?.values() || [])], boxes = missing.filter((x) => x.box?.matches(AAF.OPEN)).length;
+    if (missing.length) stats.files = missing.map((x) => ({ what: x.what, unsure: x.unsure }));
     dbg(`result: filled ${stats.filled}, kept ${stats.kept}, need you ${stats.needs}, double-check ${stats.blue}${stopped ? " (stopped)" : ""}`);
     const unsaid = [...(AAF.run.unsaid || []), ...(AAF.jobzetaGaps || [])];
+    if (AAF.run.missing?.has("resume")) AAF.jobzetaResume = ""; // which one went in: none
     if ((unsaid.length || AAF.jobzetaResume) && !stopped && !AAF.run.toastNote) {
       AAF.run.toastNote = [AAF.jobzetaResume, unsaid.length && `Not in your Jobzeta profile yet: ${unsaid.join(", ")}.`].filter(Boolean).join(" ");
     }
@@ -360,7 +364,7 @@
     const traps = document.querySelectorAll('[data-wdaf="trap"]').length;
     if (traps) dbg(`possible AI-detection traps: ${traps} (red), leave them blank`);
     const honesty = document.querySelectorAll('[data-wdaf="honesty"]').length;
-    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(optional ? { optional } : {}), ...(traps ? { traps } : {}), ...(honesty ? { honesty, honestyOpen: document.querySelectorAll("[data-wdaf-must]").length } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
+    const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: stats.blue, ...(missing.length ? { files: stats.files, boxes } : {}), ...(optional ? { optional } : {}), ...(traps ? { traps } : {}), ...(honesty ? { honesty, honestyOpen: document.querySelectorAll("[data-wdaf-must]").length } : {}), site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
     const onAction = AAF.run.toastAction?.run;
     AAF.noteFill?.(stats);
     AAF.hideToast?.();
@@ -405,10 +409,15 @@
     }
     running = true;
     AAF.stepFill = !!opts.nextStep;
+    // Said at once: the details can take a while to come.
+    AAF.stoppedByUser = false;
+    progress.note = "";
+    progress.show("Starting", true);
     // Details and resume for this job, from Jobzeta. Without them nothing is filled.
     const from = await chrome.runtime.sendMessage({ type: "JOBZETA_SYNC" }).catch(() => null);
     if (!from?.ok) {
       running = false;
+      progress.end();
       const error = from?.error || "Jobzeta couldn't load your details. Try again in a moment.";
       toast(error, 8000);
       return { error, code: from?.code };
@@ -426,10 +435,7 @@
     const u = ensureUI();
     u.btn.disabled = true;
     u.btn.style.display = "none"; // the "Autofilling…" panel with its Stop button takes its place
-    AAF.stoppedByUser = false;
-    progress.note = "";
     let runStats = null;
-    progress.show("Starting", true);
     try {
       await loadState();
       const p = state.profile;

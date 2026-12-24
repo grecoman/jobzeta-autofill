@@ -274,7 +274,7 @@ async function fillDone(data, { tab, frameId = 0 }) {
   else {
     const n = Number(data.needs) || 0;
     if (r?.jobId) await tellSite(r.jobId, n ? "needs_you" : "filled", { filled: data.filled + data.kept, needs: n });
-    if (n) await notifyTab(tab.id, `${r?.company || "Your application"}: ${n} question${n === 1 ? " needs" : "s need"} you`, "The rest is filled in. Answer, check the form and submit.");
+    if (n) await notifyTab(tab.id, `${r?.company || "Your application"}: ${n} question${n === 1 ? " needs" : "s need"} you`, `${data.files?.some((f) => f.what === "resume") ? "Your resume may not have attached. " : ""}The rest is filled in. Answer, check the form and submit.`);
   }
   void listMoveOn(tab.id, { ready: !data.stopped, needs: data.needs > 0 });
   return { shown: !frameId || (await showOnTop(tab.id, "SHOW_RESULT", data, globalThis.AAF_DONE_TOAST)) };

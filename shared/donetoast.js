@@ -6,7 +6,8 @@
 //     activeTab grant from the popup / Alt+Shift+F. Nothing else is ever injected into the top page.
 // It must not use anything outside itself (chrome.scripting serializes the function).
 //
-// data: { filled, kept, needs, blue, site, note, action, traps, honesty, honestyOpen, stopped }  (needs counts honestyOpen too)
+// data: { filled, kept, needs, blue, site, note, action, traps, honesty, honestyOpen, stopped, files: [{ what, unsure }], boxes }
+//       (needs counts honestyOpen too, and `boxes`, the outlined boxes of the files that didn't attach)
 // opts: { onShow } goes to the first field left for the person, false when none is (without it, the background asks the
 //                  frame that filled);
 //       { frame }  inside an iframe: placed in the part of the iframe that is visible on screen (an embedded
@@ -82,15 +83,17 @@
     head.textContent = data.stopped ? `Stopped. ${many(total, "answer", "answers")} filled so far` : total ? `${many(total, "answer", "answers")} filled` : "Nothing to fill on this page";
     box.appendChild(head);
     if (total) line("Check the form, then finish it yourself.", null, "mut");
-    if (n(data.needs)) line(`${many(n(data.needs), "question needs", "questions need")} you`, ["dashed", "#b98a2f"]);
+    const files = data.files || [], asks = Math.max(0, n(data.needs) - n(data.boxes));
+    for (const f of files) line(f.unsure ? `Your ${f.what} may not have attached: check it` : `Your ${f.what} didn’t attach: add it yourself`, ["dashed", "#b98a2f"]);
+    if (asks) line(`${many(asks, "question needs", "questions need")} you`, ["dashed", "#b98a2f"]);
     if (n(data.blue)) line(`${many(n(data.blue), "answer", "answers")} worth a second look`, ["solid", "#6477e0"]);
     if (n(data.optional)) line(`${many(n(data.optional), "optional question", "optional questions")} left blank`, ["dotted", "#7d9487"]);
-    if (n(data.honesty) && n(data.honestyOpen) === n(data.honesty)) line(n(data.needs) === 1 ? "It’s about using AI" : `${n(data.honesty)} of them about using AI`, ["solid", "#b42329"]);
+    if (n(data.honesty) && n(data.honestyOpen) === n(data.honesty)) line(asks === 1 ? "It’s about using AI" : `${n(data.honesty)} of them about using AI`, ["solid", "#b42329"]);
     else if (n(data.honesty)) line(`${many(n(data.honesty), "question", "questions")} about using AI: answer yourself`, ["solid", "#b42329"]);
     if (n(data.traps)) line(`${many(n(data.traps), "hidden test question", "hidden test questions")}: leave blank`, ["solid", "#b42329"]);
     if (data.note) line(data.note, null, "note");
     if (n(data.needs)) {
-      button(n(data.needs) === 1 ? "Show the question" : "Show the first one", true, (e) => {
+      button(n(data.needs) === 1 ? (asks ? "Show the question" : "Show me where") : "Show the first one", true, (e) => {
         if (opts.onShow) {
           if (!opts.onShow()) return close(); // all answered
         } else
@@ -119,7 +122,7 @@
     root.querySelector(".x").addEventListener("click", close);
     // Counted from when it can be seen: a form filled in a background tab still has its message when they get there.
     // Stays while the pointer or the keyboard is on it.
-    const wait = n(data.needs) || data.action || data.note || n(data.traps) || n(data.honesty) ? 45000 : 15000;
+    const wait = files.length || n(data.needs) || data.action || data.note || n(data.traps) || n(data.honesty) ? 45000 : 15000;
     let timer = 0;
     const closeLater = () => {
       clearTimeout(timer);

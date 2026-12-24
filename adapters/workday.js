@@ -1707,8 +1707,8 @@
       AAF.run.filled.delete(rec.what);
       dbg("resume: not shown on the form, left for you");
       const c = [rec.section, document.querySelector('[data-automation-id*="drop" i]')?.parentElement].find((x) => x?.isConnected && visible(x));
-      if (!c) { AAF.run.toastNote = ["Your resume may not have attached: add it yourself.", AAF.run.toastNote].filter(Boolean).join(" "); continue; }
-      (AAF.run.lost ||= new Set()).add(c);
+      AAF.missing("resume", c, true);
+      if (!c) continue;
       mark({ c, id: "resume", label: "Resume" }, "needs");
     }
   }

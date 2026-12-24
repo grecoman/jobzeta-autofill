@@ -58,6 +58,12 @@
     later.set(c, waits.map((ms) => setTimeout(() => { if (!AAF.filling && c.matches(AAF.OPEN) && nowAnswered(c)) AAF.unmark(c); }, ms)));
   }, true);
 
+  // A file the applicant has to attach, even where the form calls it optional. box: where (none: nowhere to outline).
+  // unsure: the form may have it without showing it.
+  AAF.missing = (what, box, unsure = false) => {
+    (AAF.run.missing ||= new Map()).set(what, { what, box, unsure });
+    if (box) (AAF.run.lost ||= new Set()).add(box);
+  };
   // Marks what was missed and returns { optional }: how many blank questions the form itself says are optional.
   AAF.lastLook = (adapter, { stopped } = {}) => {
     if (!adapter.isFormPage()) return { optional: 0 };
