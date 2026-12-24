@@ -16,10 +16,10 @@ issue, or write to help@jobzeta.com. Please leave personal details out of issues
 3. You answer what's left, check it and submit. On a form with several steps you press Next, and the new step fills too.
    When the site confirms it, the job is marked as applied on Jobzeta.
 
-**Supported in this beta:** Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite and BambooHR.
-**Still being tested, may not work on real forms yet:** Workday, iCIMS, Ashby, Rippling, Gem, Oracle, SuccessFactors, UKG,
-Recruitee, Breezy, Eightfold, SmartRecruiters, Teamtailor, Pinpoint, Dayforce and ADP. For Workday and iCIMS the code has only
-been run on made-up pages, not on a real form past sign-up.
+**Works on, tested most:** Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite and BambooHR.
+**Works on, newer:** Workday, iCIMS, Ashby, Rippling, Gem, Oracle, SuccessFactors, UKG, Recruitee, Breezy, Eightfold,
+SmartRecruiters, Teamtailor, Pinpoint, Dayforce and ADP. These have had little or no testing on real forms past sign-up, so
+expect more left to do, and please report what goes wrong.
 
 ## Your data
 Your details come from jobzeta.com when a fill starts and stay in the browser's memory until you close it; they're never

@@ -2152,6 +2152,11 @@
     // name do you go by?"). "Preferred last name" is not this: it falls to the last-name rule.
     if (f.type === "text" && /\bpreferred (first )?name\b|name (do )?you go by|\bnickname\b/.test(L) && !/last name|surname|family name/.test(L))
       return p.preferredName || (f.required && p.firstName ? FIX(p.firstName) : SKIP); // required and not set: the name you go by is your first name
+    // Their address's county, with and without the word: lists say either. A text box gets the bare name ("Washtenaw").
+    if (p.county && /^(your |home |current |residence )?county( name| of residence)?$/.test(L)) {
+      const bare = p.county.replace(/^(city and )?county of /i, "").replace(/ (city and )?county$/i, "").trim();
+      return f.type === "text" ? bare : [bare, `${bare} County`, p.county].filter((x, i, a) => a.indexOf(x) === i);
+    }
     if (S(/preferred name|middle name|suffix|prefix|salutation|phone extension|employee id|address line 3|\bcounty\b/)) return SKIP;
     // Someone else's name (an emergency contact, a reference, the employee who referred you, a manager): never yours.
     if (/\bname\b/.test(LP || L) && /\b(emergency|reference|references|referee|referr\w*|manager|supervisor|parent|guardian|spouse|partner s|recruiter|contact person|employee who|interviewer|signatory)\b/.test(LP || L) && L.length <= 80) {

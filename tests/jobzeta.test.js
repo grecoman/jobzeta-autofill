@@ -23,6 +23,10 @@ test("maps the saved details without inventing answers", () => {
   assert.equal(profile.education[0].endYear, "2021"); assert.equal(profile.applicationLocation.matches, "Boston, MA, USA | Boston, Massachusetts, United States | Boston, MA");
   assert.deepEqual(resumeFile, { name: "Sam-Doe-Resume.pdf", type: "application/pdf", dataUrl: "data:application/pdf;base64,JVBERg==" });
 });
+test("takes the county of a US address only", () => {
+  const of = (address) => load({}).J.toStored({ profile: { address } }).profile.county;
+  assert.deepEqual([of({ country: "United States", county: "Washtenaw County" }), of({ country: "United States" }), of({ country: "Ireland", county: "Cork" })], ["Washtenaw County", "", ""]);
+});
 test("keeps a foreign number's country code and an unknown country", () => {
   const { profile } = load({}).J.toStored({ profile: { phone: "20 7946 0000", phoneCountryCode: "44", address: { city: "London", country: "United Kingdom" } } });
   assert.equal(profile.phone, "+44 20 7946 0000"); assert.equal(profile.country, "United Kingdom"); assert.equal(profile.applicationLocation.matches, "London, United Kingdom | London");

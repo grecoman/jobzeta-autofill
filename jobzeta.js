@@ -64,7 +64,7 @@
       // Outside the US and Canada the number keeps its country code, so no form can read it as a US one.
       phone: dial && dial !== "1" && !String(p.phone || "").startsWith("+") ? `+${dial} ${p.phone || ""}` : p.phone || "",
       phoneType: "Mobile | Cell | Cellular | Cell Phone | Mobile Phone", phoneCountry: country,
-      address1: a.line1 || "", address2: a.line2 || "", city: a.city || "", state, zip: a.postalCode || "", country,
+      address1: a.line1 || "", address2: a.line2 || "", city: a.city || "", county: us ? a.county || "" : "", state, zip: a.postalCode || "", country,
       source: `${p.referralSource || "Job Board"} | Job Board | Online Job Board | Job Site | Online Job Posting | Internet | Other`, hearText: p.referralSource || "Job board",
       linkedin: l.linkedin || "", github: l.github || "", website: l.portfolio || l.website || "", twitter: l.twitter || "", jobCompany: ctx.job?.company || "",
       resumeText: "", extraNotes: "", skills: (ctx.skills || []).join(", "), languages: [],

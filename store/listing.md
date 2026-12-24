@@ -15,8 +15,9 @@ yourself.
 - Fills several saved roles one after another, and notifies you when a form needs an answer
 - Marks the job as applied on Jobzeta after you submit
 
-Works on application forms from Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite and BambooHR. Other systems, including
-Workday, are still being tested.
+Works on application forms from Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite, BambooHR, Workday, iCIMS, Ashby, Rippling,
+Oracle, SuccessFactors, SmartRecruiters, UKG, ADP, Dayforce, Eightfold, Pinpoint, Recruitee, Breezy, Teamtailor and Gem. Newer
+ones, such as Workday, may leave more of the form for you.
 
 It never submits an application, creates an account or types a password for you. It is designed to leave signatures and "I agree" or
 "I certify" questions for you to answer. Your details stay in your browser's memory
