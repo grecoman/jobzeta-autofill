@@ -4,7 +4,7 @@
 
 **Summary (max 132 characters):** the manifest's `description`.
 
-**Description**
+**Description** (never list the hiring systems here: the store rejected 0.3.2 for that on review, as keyword spam)
 
 Fill in job applications with the details and tailored resume you saved on Jobzeta. You check every answer and submit it
 yourself.
@@ -15,9 +15,8 @@ yourself.
 - Fills several saved roles one after another, and notifies you when a form needs an answer
 - Marks the job as applied on Jobzeta after you submit
 
-Works on application forms from Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite, BambooHR, Workday, iCIMS, Ashby, Rippling,
-Oracle, SuccessFactors, SmartRecruiters, UKG, ADP, Dayforce, Eightfold, Pinpoint, Recruitee, Breezy, Teamtailor and Gem. Newer
-ones, such as Workday, have had little testing on real forms, so expect to do more yourself.
+Works on the application forms of more than 20 hiring systems. The full list is at jobzeta.com/autofill. Some have had little
+testing on real forms, so expect to do more yourself there.
 
 It never submits an application, creates an account or types a password for you. It is designed to leave signatures and "I agree" or
 "I certify" questions for you to answer. Your details stay in your browser's memory
