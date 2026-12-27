@@ -2444,7 +2444,8 @@
       if (cfg.resumeOnFile && rec.what === "resume") rec.own = true;
       const files = (AAF.run.files ||= []);
       if (!files.includes(rec)) files.push(rec);
-      Object.assign(rec, { input, at: Date.now(), now: performance.now(), took: false, tries: (rec.tries || 0) + 1 });
+      Object.assign(rec, { input, at: Date.now(), now: performance.now(), took: false, refused: false, saidNo: false, tries: (rec.tries || 0) + 1 });
+      const at = rec.at, look = setInterval(() => { if (rec.at !== at || Date.now() - at > 20000 || refused(rec) || rec.seen) clearInterval(look); }, 200);
       const box = boxOf(input);
       rec.box = box;
       rec.said = words(box);
@@ -2486,13 +2487,24 @@
       const box = boxOf(input);
       return words(box) === rec.said && !box.querySelector('progress, [role="progressbar"], [aria-busy="true"]');
     };
-    const lost = (rec) => !rec.took && !rec.seen && (holds(rec) ? Date.now() - rec.at > 4800 && !inSight(rec.input) && !sent(rec) : Date.now() - rec.at > 400);
+    // The page tried and says it failed (Greenhouse, handed the file before its uploader was ready: "Resume/CV is required.
+    // Cannot read properties of undefined (reading 'uploadFile')"). Only words that weren't in the box before, and never a
+    // complaint about the file itself (its size or type), which would come back the same.
+    const FAILED = /cannot read propert|undefined|is not a function|went wrong|try again|(upload|attach)\w*( \w+){0,3} (failed|error)|(failed|unable|couldn ?t|could not|error)( \w+){0,3} (upload|attach)/i;
+    // Noted when it shows: the message can be gone again by the end of the fill.
+    const refused = (rec) => !rec.seen && !named(rec) && (rec.saidNo ||= failing(rec));
+    const failing = (rec) => {
+      const box = rec.box?.isConnected ? rec.box : rec.find() && boxOf(rec.find()), now = box ? words(box) : "";
+      // On a later try the old message may still stand there: it counts only if it's there after a while too.
+      return FAILED.test(now) && (!FAILED.test(rec.said) || Date.now() - rec.at > 4000) && !/\b(too large|too big|file size|file type|not supported|unsupported|maximum)\b/i.test(now.replace(rec.said, ""));
+    };
+    const lost = (rec) => rec.refused ? !rec.seen : !rec.took && !rec.seen && (holds(rec) ? Date.now() - rec.at > 4800 && !inSight(rec.input) && !sent(rec) : Date.now() - rec.at > 400);
     async function giveAgain(rec) {
-      if (rec.tries >= 2 || !lost(rec)) return onForm(rec);
+      if (rec.tries >= (rec.refused ? 3 : 2) || !lost(rec)) return onForm(rec);
       await loaded(patience());
       const input = lost(rec) && (await waitFor(() => rec.find(), 3000));
       if (!input || (input.files?.length && input !== rec.input) || onForm(rec)) return onForm(rec);
-      dbg(`${rec.what}: the page didn't take the file; attaching it once more`);
+      if (!rec.refused) dbg(`${rec.what}: the page didn't take the file; attaching it once more`);
       giveFile(rec, input);
       return !!(await waitFor(() => onForm(rec), 5000));
     }
@@ -2527,8 +2539,15 @@
         if (!rec.own && !named(rec)) await loaded(patience());
         if (rec.own) dbg("resume: still not shown on the form, left for you");
         else {
-          if (rec.took && !rec.seen) await waitFor(() => onForm(rec), Math.max(0, rec.at + 15000 - Date.now()));
+          if (rec.took && !rec.seen) await waitFor(() => onForm(rec) || refused(rec), Math.max(0, rec.at + 15000 - Date.now()));
           if (ignored(rec)) rec.took = false;
+          // Up to three tries, and only because the page said that nothing was uploaded.
+          for (let n = 0; n < 2 && rec.tries < 3 && refused(rec); n++) {
+            dbg(`${rec.what}: the page's own upload failed; attaching it once more`);
+            Object.assign(rec, { took: false, refused: true });
+            if (await giveAgain(rec)) break;
+            await waitFor(() => onForm(rec) || refused(rec), 5000);
+          }
           if (!rec.took && !onForm(rec)) await giveAgain(rec);
         }
         const ok = rec.own ? false : rec.seen ? named(rec) || holds(rec) : onForm(rec);
@@ -3107,6 +3126,7 @@
       if ((await attachFiles()) === "reload") AAF.reloading = true; // shared/main.js stops the run cleanly
     }
     async function attachFiles() {
+      await cfg.uploadReady?.();
       const up = !again("resume") && (await uploadResume());
       if (up === "reload") return up;
       if (up) {

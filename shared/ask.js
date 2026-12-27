@@ -18,13 +18,29 @@
     if (target === AAF.ATTEST) return "agreement";
     if (AAF.isSensitive(f)) return "private";
     if (R.ATTEST_Q.test(n) || /\b(consent|e ?signature|signature)\b/.test(n)) return "agreement";
-    if (AAF.isRelationshipQ(q) || /\brefer(red|ral|rer|ring)\b/.test(n)) return "who they know there";
+    if (AAF.isRelationshipQ(q) || /\brefer(s|red|ral|rals|rer|ring)?\b/.test(n)) return "who they know there";
     if (R.APPLIED_BEFORE.test(n)) return "applied before";
     if (R.eeoAsks(n, f.type)) return "demographic";
     if (PERSONAL.test(q)) return "personal";
     if (R.AI_POLICY.test(`${n} ${f.desc || ""}`) || R.aiUsageQuestion?.(q) || R.TRAP_Q.test(R.norm(q))) return "about AI";
     return "";
   }
+
+  // Questions the rules left open on this page, by type and label. When the applicant sends the step on (their own Submit or
+  // Next), the ones they answered or changed themselves go to Jobzeta, which keeps what another form may ask again.
+  const left = new Map();
+  AAF.rememberGiven = (A) => {
+    if (!left.size || AAF.filling || !AAF.alive()) return;
+    const answers = [];
+    for (const f of A.discoverFields()) {
+      const q = left.get(`${f.type}|${String(f.label || "").slice(0, 1200)}`);
+      if (!q || !f.c?.isConnected || !A.isFilled(f) || AAF.ours(f) || theirs(f)) continue;
+      const v = String(A.learnValue?.(f) ?? A.currentValue?.(f) ?? "").trim();
+      const values = (f.type === "checkgroup" ? v.split(" | ") : [v]).map((x) => x.trim()).filter(Boolean);
+      if (values.length && values.every((x) => x.length <= 2000)) answers.push({ label: q.label, type: q.type, ...(q.options && { options: q.options }), values: values.slice(0, 40) });
+    }
+    if (answers.length) chrome.runtime.sendMessage({ type: "JOBZETA_REMEMBER", answers: answers.slice(0, 60) }).catch(() => {});
+  };
 
   // Fills what it can and returns how many. `targetOf(f)`: what the rules said about the field.
   AAF.askJobzeta = async (A, targetOf, stats) => {
@@ -46,6 +62,8 @@
       asked.push({ f, q });
     }
     if (!asked.length) return 0;
+    // Theirs to answer if this doesn't: what they put there is worth keeping (AAF.rememberGiven).
+    for (const { q } of asked) if (!q.near) left.set(`${q.type}|${q.label}`, q);
     dbg(`asking Jobzeta about ${asked.length} question${asked.length === 1 ? "" : "s"} the rules don't cover`);
     const r = await AAF.untilCancel(chrome.runtime.sendMessage({ type: "JOBZETA_ANSWERS", questions: asked.map((x) => x.q) }).catch(() => null));
     AAF.checkStop();
@@ -58,7 +76,7 @@
       if (!(await setField(f, f.type === "checkgroup" ? { checkAll: a.values, what: "your details" } : a.values[0]))) continue;
       unmark(f.c);
       mark(f, "review");
-      f.c.title = a.source === "draft" ? "Jobzeta Autofill: a draft from your resume. Read it and make it yours." : "Jobzeta Autofill: worked out from your details, double-check it";
+      f.c.title = a.source === "saved" ? "Jobzeta Autofill: your answer from an earlier form, double-check it" : a.source === "draft" ? "Jobzeta Autofill: a draft from your resume. Read it and make it yours." : "Jobzeta Autofill: worked out from your details, double-check it";
       dbg(`answered from your details (${a.source}, blue): ${(f.label || "").slice(0, 80)}`);
       stats.review++;
       n++;

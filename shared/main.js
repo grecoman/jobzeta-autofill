@@ -157,6 +157,7 @@
   document.addEventListener("click", (e) => {
     const b = AAF.trustedEvent(e) && e.target.closest?.('button, input[type="submit"], input[type="button"], a, [role="button"]');
     if (!b || AAF.isOwnUI?.(b) || !NEXT_TEXT.test(norm(b.innerText || b.value || "")) || running || !stepsDone.size || !A.isFormPage()) return;
+    AAF.rememberGiven?.(A);
     const from = stepNow(), until = Date.now() + 15000;
     stepsDone.add(from);
     let last = "";
@@ -819,7 +820,7 @@
       markLeft();
       // What no rule could place, worked out from their details (shared/ask.js). An answer can reveal a follow-up.
       AAF.setStep("Reading the other questions");
-      if (await AAF.askJobzeta?.(A, (f) => profileTarget(f), stats)) {
+      for (let round = 0; round < 2 && (await AAF.askJobzeta?.(A, (f) => profileTarget(f), stats)); round++) {
         await lateReveal("after the other questions");
         markLeft();
       }

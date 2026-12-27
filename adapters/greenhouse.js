@@ -64,6 +64,16 @@
     isEduField,
     fileBoxSel: ".file-upload, .field, .field-wrapper, fieldset",
     jobInfo,
+    // The form asks for leave to upload once it has drawn itself, and fails any file it's given before the answer. Its
+    // request shows here when it's done. 20 s at most, for a page whose scripts are slow to start.
+    uploadReady: async () => {
+      if (!document.querySelector('form.application--form input[type="file"]')) return; // another kind of Greenhouse form
+      const asked = () => performance.getEntriesByType("resource").some((e) => e.name.includes("/presigned_fields") && e.responseEnd > 0);
+      if (asked()) return;
+      const t = Date.now(), ok = await AAF.waitFor(asked, 20000);
+      if (ok) await AAF.sleep(200); // its code reads the answer
+      AAF.dbg(`the form's uploader: ${ok ? `ready after ${Date.now() - t} ms` : "no sign of it; attaching anyway"}`);
+    },
     jobMeta,
     // The Employment entries as repeatable experience blocks (shared/form.js fillBlocks: scored matching by company /
     // title / start date, dates and "Current role" from the matching entry, this section's "Add another" for the rest).

@@ -204,6 +204,7 @@ const HANDLERS = {
     return res;
   })(), send, { code: "unavailable", error: "Jobzeta couldn't load your details. Try again in a moment." }),
   JOBZETA_ANSWERS: (msg, s, send) => reply((async () => JOBZETA.answers((await tabRecord(s.tab.id))?.jobId, msg.questions))(), send, null),
+  JOBZETA_REMEMBER: (msg, s) => void (async () => JOBZETA.remember((await tabRecord(s.tab.id))?.jobId, msg.answers))(),
   // The site itself confirmed the application after the applicant's own submit click (shared/submitted.js).
   SUBMITTED: (msg, s, send) => reply((async () => {
     const r = await tabRecord(s.tab.id);

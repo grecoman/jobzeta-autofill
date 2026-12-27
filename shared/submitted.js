@@ -45,6 +45,7 @@
   function arm(el) {
     const b = el?.closest?.('button, input[type="submit"], input[type="button"], [role="button"]');
     if (!filled || AAF.filling || !AAF.adapter.isFormPage() || (b && NOT_SUBMIT.test(norm(b.innerText || b.value || "")))) return;
+    AAF.rememberGiven?.(AAF.adapter);
     put({ at: Date.now(), doc: docId, had: confirmations() });
     poll();
   }

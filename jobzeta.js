@@ -113,6 +113,9 @@
     return Array.isArray(x?.answers) ? { answers: x.answers } : null;
   }
 
+  // Answers the applicant gave themselves, for the next form that asks the same. Lost when Jobzeta can't be reached.
+  const remember = (jobId, answers) => (jobId ? fetch(`${ORIGIN}/api/extension/remember`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId: String(jobId), answers }), signal: AbortSignal.timeout(15000) }).then(() => {}, () => {}) : undefined);
+
   // The applicant submitted this job's form: mark it applied. Only the job's id is sent. Kept and sent later when Jobzeta
   // can't be reached; without an id, just sends what was kept.
   async function applied(jobId) {
@@ -128,5 +131,5 @@
     return !!jobId && !left.includes(String(jobId));
   }
 
-  globalThis.JOBZETA = { ORIGIN, toStored, sync, answers, applied, startDate, gaps };
+  globalThis.JOBZETA = { ORIGIN, toStored, sync, answers, remember, applied, startDate, gaps };
 })();
