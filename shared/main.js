@@ -860,6 +860,14 @@
 
       // The counts: filled / kept from the run tally (counted where "ok" / "kept" is logged, once per field),
       // yellow / blue from the outlines actually on the page.
+      // The employer's page broke under the fill (Workable shows only an error page when an upload of its own fails):
+      // nothing is filled in, whatever the count says.
+      if (!A.isFormPage() && !A.discoverFields().length) {
+        const error = "The employer's form stopped working before it was filled. Open it again to try once more.";
+        dbg("the form is gone from the page");
+        toast(error, 12000);
+        return { error };
+      }
       return await finishRun(stats, false);
     } catch (e) {
       if (e instanceof AAF.Cancelled && AAF.stoppedByUser) {
