@@ -23,8 +23,9 @@ expect more left to do, and please report what goes wrong.
 
 ## Your data
 Your details come from jobzeta.com when a fill starts and stay in the browser's memory until you close it; they're never
-written to disk. The extension talks to jobzeta.com only: no analytics, no ads, no AI service. What it sends is the address
-of the page you're filling and the id of the Jobzeta role. More: [jobzeta.com/privacy](https://jobzeta.com/privacy#autofill).
+written to disk. The extension talks to jobzeta.com only: no analytics, no ads. It sends the address of the page
+you're filling, the id of the Jobzeta role, and the wording and choices of questions your details don't answer directly (never
+what you typed). Jobzeta uses an AI model to match those questions to your details; each such answer is outlined for you to check. More: [jobzeta.com/privacy](https://jobzeta.com/privacy#autofill).
 
 ## Develop
 No build step and no dependencies. In `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and pick this

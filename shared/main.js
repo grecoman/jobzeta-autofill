@@ -98,9 +98,9 @@
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
   // shows its form only after you press its own Apply button says so; that button is yours to press.
-  let waiting = null, asked = false, hinted = false, pressed = 0;
+  let waiting = null, asked = false, hinted = false, pressed = 0, main = window.top === window; // main: or the frame Jobzeta shows the form in
   const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
-  if (AAF.alive()) tell("WAITING").then((r) => (waiting = r?.waiting ? Date.now() : 0));
+  if (AAF.alive()) tell("WAITING").then((r) => { waiting = r?.waiting ? Date.now() : 0; main ||= !!r?.embed && window.parent === window.top; });
   // The posting's own "Apply" button, which only opens the form: pressed for the applicant, who asked for exactly that on
   // Jobzeta. Never on sites where it leads to making an account, and never "Apply with LinkedIn / Indeed".
   const APPLY_TEXT = /^(apply|apply now|apply here|apply online|apply for (this )?(job|position|role|opening)( online)?|apply to (this )?(job|position|role)|start (your )?application|apply manually|i m interested)$/;
@@ -131,9 +131,9 @@
       const top = !first && AAF.formTop?.();
       if (!res?.error && !res?.stopped) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
-    } else if (window.top === window && pressed < 2 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
+    } else if (main && pressed < 2 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
       pressed++;
-    } else if (!hinted && window.top === window && Date.now() - waiting > 5000 + pressed * 4000) {
+    } else if (!hinted && main && Date.now() - waiting > 5000 + pressed * 4000) {
       hinted = true;
       const H = globalThis.JZ_HOSTS;
       if (H.closedUrl(location.href) || H.closedText(document.body?.innerText)) {
@@ -506,7 +506,7 @@
         return h && A.currentValue ? A.currentValue(h) : "";
       };
       // The job's location, only when an office-attendance question is on the page (read + logged once).
-      if (fieldsNow.some((x) => OFFICE_Q.test(x.nl) || (x.desc && x.nl.length <= 150 && OFFICE_Q.test(x.desc)))) ctx.job = await AAF.jobInfo();
+      if (fieldsNow.some((x) => /\b(this|the|that) country\b/.test(x.nl) || OFFICE_Q.test(x.nl) || (x.desc && x.nl.length <= 150 && OFFICE_Q.test(x.desc)))) ctx.job = await AAF.jobInfo();
       const profileTarget = (f, extra) => {
         const r = profileValue(f, p, extra ? { ...ctx, ...extra } : ctx);
         if (r === SKIP || r === undefined || r === ATTEST || r === NEEDS) return r;
@@ -817,6 +817,12 @@
         for (const f of questions) if (!f.done && !f.markedNeeds) { mark(f, "needs"); stats.needs++; f.markedNeeds = true; }
       };
       markLeft();
+      // What no rule could place, worked out from their details (shared/ask.js). An answer can reveal a follow-up.
+      AAF.setStep("Reading the other questions");
+      if (await AAF.askJobzeta?.(A, (f) => profileTarget(f), stats)) {
+        await lateReveal("after the other questions");
+        markLeft();
+      }
 
       AAF.setStep("Final check");
       await verifySweep(stats);

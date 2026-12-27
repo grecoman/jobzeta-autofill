@@ -201,6 +201,18 @@
     "brazil", "argentina", "chile", "colombia", "peru", "nigeria", "kenya", "south africa", "ghana", "ethiopia", "afghanistan", "iraq", "lebanon", "libya", "yemen", "myanmar",
     "united states of america", "united states", "u s a", "u s", "usa", "the us"].sort((a, b) => b.length - a.length);
   const COUNTRY_RX = new RegExp(`\\b(${COUNTRIES.join("|")})\\b`, "g");
+  const WORK_RIGHT = /authori[sz]ed to work|legally (authorized|eligible|permitted)|eligible to work|right to work|work authori[sz]ation|sponsor/;
+  const JOB_COUNTRY = /\b(this|the|that) country\b/;
+  // The country a US applicant's work-authorization answers don't cover, or "": named in the question, or the job's own
+  // when the question says "this country".
+  function foreignWork(L, p, jobAt) {
+    if (!WORK_RIGHT.test(L)) return "";
+    if (p.country && !US_NAME.test(norm(p.country).replace(/^the /, "")) && !/^united states/.test(norm(p.country))) return "";
+    const named = (L.match(/\b(?:work|employment|employed|sponsorship|sponsor|visa)\b(?: \w+){0,4}? (?:in|within|for) (.*)$/) || [])[1] || "";
+    const at = named.match(COUNTRY_RX) ? named : JOB_COUNTRY.test(L) ? norm(jobAt || "") : "";
+    const list = [...new Set(at.match(COUNTRY_RX) || [])];
+    return list.length && !list.some((c) => US_NAME.test(c)) && !/\b(usa|united states)\b/.test(at) ? list.join(", ") : "";
+  }
   // The countries a citizenship question names ("citizen, national or permanent resident of Iran, Cuba, North Korea
   // or Syria", "citizen of Canada"), from the words after "citizen / national / resident / citizenship ... of / from /
   // in" up to the end of that sentence; [] when it names none (or isn't such a question: "Are you a U.S. citizen?").
@@ -768,6 +780,12 @@
   function payAnswer(f, pay, L) {
     if (!pay?.min || pay.period !== "year" || pay.currency !== "USD") return undefined;
     const raw = String(f.label || "") + " " + (f.desc || "");
+    // An hourly expectation from the yearly one, at 40 hours a week for 52 weeks. Never "do you accept this rate?".
+    if (["text", "textarea"].includes(f.type) && /\b(hourly|per hour|an hour)\b/.test(L) && !/\b(annual|annually|yearly|per year|monthly|weekly|daily)\b/.test(L) &&
+      /\b(expect\w*|desired?|requirements?|require|looking for|seeking)\b/.test(L) && !/^(do|does|is|are|would|will|can) \b/.test(L) && !/[€£¥₹]|\b(eur|euros?|gbp|cad|aud|inr|net|gross)\b/i.test(raw) && !/\b(current|currently|previous|prior|last|past|ending|bonus|commission)\b/.test(L)) {
+      const rate = (Math.round((pay.min / 2080) * 100) / 100).toFixed(2).replace(/\.00$/, "");
+      return f.ctrl?.type === "number" ? rate : `$${rate} an hour`;
+    }
     if (/\b(current|currently|previous|prior|last|past|history|present|ending|starting salary|bonus|commission|equity|make|earn(ing|ed)?)\b/.test(L)) return undefined;
     const asksPeriod = ["radio", "dropdown"].includes(f.type) && /\b(annual(ly)?|yearly|salary|salaried)\b/.test(L) && /\bor\b|\b(type|period|basis)\b/.test(L);
     if (/[€£¥₹]|\b(eur|euros?|gbp|pounds?|cad|aud|inr|pln|chf|sek|nok|dkk|brl|mxn|sgd|gross|net)\b/i.test(raw) || (!asksPeriod && /\b(hour|hourly|per hour|monthly|month|daily|day rate|weekly|bi ?weekly)\b/.test(L))) return undefined;
@@ -2703,7 +2721,7 @@
       return p.country ? FIX(f.type === "text" ? p.country : countryAlts(p)) : NEEDS;
     }
     if (/^country( region)?$/.test(L) || /countrydropdown/.test(f.nid)) return f.type === "text" ? p.country : countryAlts(p);
-    if (S(/\bstate\b|province|countryregion/) && !/united states|statement/.test(L)) return p.state;
+    if (S(/\bstate\b|province|countryregion/) && !/united states|statement/.test(L)) return ["dropdown", "radio"].includes(f.type) && AAF.stateNames(p.state).length ? AAF.stateNames(p.state) : p.state;
     // Free-text "How / where did you hear about this role / us?" A referral follow-up in the same label ("If referred,
     // who referred you?", "the name of the employee") is left blank. Dropdowns / search boxes keep the rule below.
     if ((f.type === "text" || f.type === "textarea") && /\b(how|where) did you (first )?(hear|learn|find out|find|come across)\b|\bhow you (first )?(heard|learned|found out|found)\b|\bwhere did you find (this|the|our)\b|^(application |referral |candidate )?source$/.test(L)) {
@@ -2893,7 +2911,23 @@
     // Fernhollow's second job, a textarea, got the sponsorship No: only "without (any / the need for / requiring) (visa)
     // sponsorship" was read here, and "visa sponsorship" sent it to the sponsorship rule): the work-authorization answer.
     // Only requiring / needing sponsorship, a visa or work authorization is the sponsorship question (below).
-    if (T(/\bwithout\b(?: \w+){0,6}? (sponsorship|sponsor|a visa|visa)\b/)) return FIXYES(a.workAuth, "work authorization");
+    // Not when the question itself asks about needing one and "without sponsorship" is only in the text after it
+    // (WelbeHealth: "Will you ... require ... visa sponsorship ...? Applicants must be authorized to work ... without ...
+    // sponsorship." got Yes from someone who needs none).
+    const WITHOUT = /\bwithout\b(?: \w+){0,6}? (sponsorship|sponsor|a visa|visa)\b/;
+    const opening = norm(String(f.label || "").replace(/\b(?:[A-Za-z]\.){2,}/g, (m) => m.replace(/\./g, "")).split(/(?<=[?!.])\s+/)[0]);
+    const needsOne = [opening, askedPart(f.label)].some((s) => SPONSOR_ASK.test(s) && !WITHOUT.test(s));
+    // Another country's rules: your answers are about the one you live in ("... eligible to work in Canada without
+    // sponsorship?" got a US applicant's Yes; so did "eligible to work in this country?" on a job in Toronto).
+    const abroad = foreignWork(L, p, ctx.job?.location);
+    if (abroad) {
+      if (!namedLogged.has("workcountry|" + f.label)) {
+        namedLogged.add("workcountry|" + f.label);
+        dbg(`work authorization / sponsorship for other countries: asks about [${abroad}]; your profile answers are for the United States, left for you: ${f.label.slice(0, 80)}`);
+      }
+      return NEEDS;
+    }
+    if (T(WITHOUT) && !needsOne) return FIXYES(a.workAuth, "work authorization");
     // "If hired, can you provide proof of eligibility?", "Can you provide documentation of your work
     // authorization upon hire?": the work-authorization answer (DataPilot; a follow-up revealed by
     // "Are you legally permitted to work..."). Before the sponsorship rule: "...proof of eligibility to
@@ -2901,17 +2935,6 @@
     const asksYesNoProof = ["radio", "dropdown", "checkbox"].includes(f.type) || (f.type === "text" && /^(if hired,? )?(can|will|would|are) you\b/.test(L));
     if (asksYesNoProof && T(/\b(proof|documentation|documents|evidence) of (your )?(eligibility|employment eligibility|work authori[sz]ation|authori[sz]ation to work|right to work|identity and (employment )?eligibility)|\b(provide|furnish|submit|present) (proof|documentation|documents|evidence)\b.*\b(eligib|authori[sz]|right to work)/))
       return FIXYES(a.workAuth, "work authorization");
-    const workIn = (L.match(/\b(?:work|employment|employed|sponsorship|sponsor|visa)\b(?: \w+){0,4}? (?:in|within|for) (.*)$/) || [])[1] || "";
-    const workCountries = workIn ? [...new Set(workIn.match(COUNTRY_RX) || [])] : [];
-    const homeIsUS = !p.country || US_NAME.test(norm(p.country).replace(/^the /, "")) || /^united states/.test(norm(p.country));
-    if (workCountries.length && homeIsUS && !workCountries.some((c) => US_NAME.test(c)) &&
-      /authori[sz]ed to work|legally (authorized|eligible|permitted)|eligible to work|right to work|work authori[sz]ation|sponsor/.test(L)) {
-      if (!namedLogged.has("workcountry|" + f.label)) {
-        namedLogged.add("workcountry|" + f.label);
-        dbg(`work authorization / sponsorship for other countries: asks about [${workCountries.join(", ")}]; your profile answers are for the United States, left for you: ${f.label.slice(0, 80)}`);
-      }
-      return NEEDS;
-    }
     // Visa / employment sponsorship only ("Have you secured a sponsorship for your hackathon?" got the sponsorship No):
     // sponsorship tied to a visa / work / status / now or future, needing / requiring a sponsor, or a field named for it.
     // Also needing to obtain / renew / extend / transfer a visa or work permit (BlackRidge: "Will you need to obtain, renew,

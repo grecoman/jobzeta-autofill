@@ -604,7 +604,8 @@
       const single = f.c.querySelector('[class*="singleValue"], [class*="single-value"]');
       if (single) return single.innerText.trim();
       const multi = [...f.c.querySelectorAll('[class*="multiValue"] [class*="label"], [class*="multi-value__label"]')].map((e) => e.innerText.trim()).join(", ");
-      if (multi || !cfg.valueFromInput) return multi;
+      // A box you can't type in shows the chosen option itself (Workable: chosen every time, then reported as failed).
+      if (multi || !(cfg.valueFromInput || (f.ctrl.tagName === "INPUT" && f.ctrl.readOnly))) return multi;
       return (f.ctrl.value || "").trim();
     };
     // The open menu: by aria-controls, inside the field, or a portal menu (react-select menuPortalTarget).

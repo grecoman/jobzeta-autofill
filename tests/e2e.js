@@ -3,12 +3,12 @@
 const fs = require("fs"), os = require("os"), path = require("path"), http = require("http"), assert = require("assert/strict"), { execFileSync } = require("child_process");
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || "playwright-core"); const root = path.join(__dirname, ".."), shots = (process.argv.find((a) => a.startsWith("--shots=")) || "").slice(8);
 const A = "0a1b2c3d-1111-2222-3333-444455556666", B = "0a1b2c3d-1111-2222-3333-777788889999", lever = (id) => `https://jobs.lever.co/acme/${id}`;
-const calls = []; let context = 200;
+const calls = [], questions = []; let context = 200;
 const body = { setupDone: true, job: null, resume: { filename: "Sam-Doe-Resume.pdf", base64: Buffer.from("%PDF-1.4 test").toString("base64"), tailored: true }, skills: [], experience: [{ company: "Northwind", title: "Analyst", start: "Feb 2022", end: "Present", bullets: [] }], education: [],
   profile: { firstName: "Sam", lastName: "Doe", email: "sam@example.test", phone: "(202) 555-0143", phoneCountryCode: "1", address: { city: "Boston", state: "MA", postalCode: "02108", country: "United States" }, links: { linkedin: "https://linkedin.com/in/samdoe" }, work: { over18: "yes", authorized: "yes", needsSponsorship: "no" }, eeo: {}, education: {} } };
 const server = http.createServer(async (q, r) => {
   let raw = ""; for await (const c of q) raw += c;
-  if (q.url.startsWith("/api/")) { const m = JSON.parse(raw); calls.push([q.url.split("/").pop(), m, q.headers.cookie || ""]); r.writeHead(context, { "content-type": "application/json" }); return r.end(JSON.stringify(q.url.endsWith("context") ? { ...body, job: m.jobId ? { id: m.jobId, title: "Analyst", company: "Acme" } : null } : { ok: true })); }
+  if (q.url.startsWith("/api/")) { const m = JSON.parse(raw); (q.url.endsWith("/answers") ? questions : calls).push([q.url.split("/").pop(), m, q.headers.cookie || ""]); r.writeHead(context, { "content-type": "application/json" }); return r.end(JSON.stringify(q.url.endsWith("context") ? { ...body, job: m.jobId ? { id: m.jobId, title: "Analyst", company: "Acme" } : null } : { ok: true })); }
   r.writeHead(200, { "content-type": "text/html", "set-cookie": "ea_session=t; Path=/; HttpOnly; SameSite=Lax" });
   r.end(`<title>Jobzeta</title><h1>Analyst at Acme</h1><button id=go>Apply with Autofill</button><script>window.log=[];addEventListener("message",(e)=>{if(e.data?.source==="jobzeta-autofill")log.push(e.data)});window.ask=(url,jobId="7")=>postMessage({source:"jobzeta-site",v:1,type:"OPEN",id:"x"+log.length,jobId,url},location.origin);go.onclick=()=>ask("${lever(A)}");if(location.hash)setTimeout(()=>ask("${lever(A)}"),300)</script>`);
 });
@@ -43,7 +43,7 @@ $("send").onclick=()=>{if($("why").value)f.outerHTML="<h2>Your application has b
     assert.equal(await form.inputValue('[name="name"]'), "Sam Doe"); assert.equal(await form.inputValue('[name="email"]'), "sam@example.test");
     assert.equal(await form.evaluate(() => document.querySelector("#resume-upload-input").files[0]?.name), "Sam-Doe-Resume.pdf"); assert.equal(await form.inputValue("textarea"), "", "an open question is left for the person");
     const s = (await said("STATUS")).at(-1); assert.deepEqual([s.jobId, s.state, s.needs], ["7", "needs_you", 1]);
-    assert.deepEqual(calls.map((x) => [x[0], x[1].jobId]), [["context", "7"]]); assert.match(calls[0][2], /ea_session/, "asked with the person's own sign-in"); await form.bringToFront(); await snap(form, "filled"); });
+    assert.deepEqual(calls.map((x) => [x[0], x[1].jobId]), [["context", "7"]]); assert.match(calls[0][2], /ea_session/, "asked with the person's own sign-in"); assert.ok(questions.length && questions.every((x) => x[1].jobId === "7" && x[1].questions.every((y) => Object.keys(y).every((k) => ["id", "label", "near", "type", "options"].includes(k)))), "only the questions go out, never an answer"); await form.bringToFront(); await snap(form, "filled"); });
   await step("Show goes to the question with the keyboard in it, and the message gets out of the way", async () => {
     const r = await form.evaluate(() => { const b = document.getElementById("aaf-done-toast").shadowRoot.querySelector(".box"), h = b.offsetHeight; b.querySelector(".act.main").click(); return [document.activeElement?.tagName, h, b.offsetHeight]; });
     assert.equal(r[0], "TEXTAREA"); assert.ok(r[2] < r[1] * 0.6, r.join()); });

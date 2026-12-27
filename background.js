@@ -41,9 +41,15 @@ async function openForm(t, job, tab, more = {}) {
   await chrome.alarms.create(`form:${made.id}`, { delayInMinutes: FORM_MIN });
   return made;
 }
-// "Apply with Autofill" on a job page: the form opens beside it and fills once.
+// "Apply with Autofill" on a job page: the form opens beside it and fills once. `embed`: the page shows the form itself, in
+// a frame, at the address in the answer; the tab being filled is then the Jobzeta page's own.
 async function openFromSite(job, sender) {
   if (!validJob(job)) return { ok: false, error: "This job has no application link we can open." };
+  if (job.embed && JZ_HOSTS.embeds(job.url)) {
+    await withTabs((t) => void (t[sender.tab.id] = { jobId: job.jobId, company: job.company, start: true, at: Date.now(), page: JZ_HOSTS.jobKey(job.url), embed: true }));
+    await chrome.alarms.create(`form:${sender.tab.id}`, { delayInMinutes: FORM_MIN });
+    return { ok: true, url: JZ_HOSTS.formUrl(job.url) };
+  }
   await withTabs((t) => openForm(t, job, { active: true, index: sender.tab.index + 1, openerTabId: sender.tab.id }));
   return { ok: true };
 }
@@ -152,7 +158,7 @@ const HANDLERS = {
     const r = t[s.tab.id];
     if (!r?.start || Date.now() - r.at > WAIT_MS) return { waiting: false };
     r.seen = true;
-    return { waiting: true };
+    return { waiting: true, embed: !!r.embed };
   }), send, { waiting: false }),
   // Its form is on screen. The first frame to say so fills it, once.
   FORM_READY: (msg, s, send) => reply(withTabs((t) => {
@@ -197,6 +203,7 @@ const HANDLERS = {
     });
     return res;
   })(), send, { code: "unavailable", error: "Jobzeta couldn't load your details. Try again in a moment." }),
+  JOBZETA_ANSWERS: (msg, s, send) => reply((async () => JOBZETA.answers((await tabRecord(s.tab.id))?.jobId, msg.questions))(), send, null),
   // The site itself confirmed the application after the applicant's own submit click (shared/submitted.js).
   SUBMITTED: (msg, s, send) => reply((async () => {
     const r = await tabRecord(s.tab.id);

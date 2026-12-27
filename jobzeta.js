@@ -106,6 +106,13 @@
     return { ok: true, job: ctx.job, tailored: !!ctx.resume?.tailored, resume: !!ctx.resume, gaps: gaps(stored.profile) };
   }
 
+  // The questions still blank, for the ones Jobzeta can work out from the applicant's details. { answers } or null.
+  async function answers(jobId, questions, stop) {
+    const r = await fetch(`${ORIGIN}/api/extension/answers`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ questions, ...(jobId && { jobId: String(jobId) }) }), signal: AbortSignal.any([AbortSignal.timeout(25000), stop].filter(Boolean)) }).catch(() => null);
+    const x = r?.ok ? await r.json().catch(() => null) : null;
+    return Array.isArray(x?.answers) ? { answers: x.answers } : null;
+  }
+
   // The applicant submitted this job's form: mark it applied. Only the job's id is sent. Kept and sent later when Jobzeta
   // can't be reached; without an id, just sends what was kept.
   async function applied(jobId) {
@@ -121,5 +128,5 @@
     return !!jobId && !left.includes(String(jobId));
   }
 
-  globalThis.JOBZETA = { ORIGIN, toStored, sync, applied, startDate, gaps };
+  globalThis.JOBZETA = { ORIGIN, toStored, sync, answers, applied, startDate, gaps };
 })();
