@@ -11,9 +11,10 @@
   const OWN = globalThis.JZ_SYSTEM;
   const isOn = (site) => (OWN ? site.name === OWN : site.host.test(location.hostname));
   const FIELDS = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=search]), select, textarea";
-  const PLACEHOLDER = /^(please )?(select|choose|search|type)\b.{0,30}$|^((veuillez )?(s[ée]lectionner|choisir)|bitte (aus)?w[äa]hlen|ausw[äa]hlen|selecci[oó]n(ar|e)|elegir|selecteer|kies|selezion(a|are)|selecion(e|ar))(?![\p{L}]).{0,30}$|^[-–. ]*$/iu;
+  const PLACEHOLDER = /^[-–—\s]*(please )?(select|choose|search|type)\b.{0,30}$|^((veuillez )?(s[ée]lectionner|choisir)|bitte (aus)?w[äa]hlen|ausw[äa]hlen|selecci[oó]n(ar|e)|elegir|selecteer|kies|selezion(a|are)|selecion(e|ar))(?![\p{L}]).{0,30}$|^[-–. ]*$/iu;
   // Never fields of ours: passwords (accounts are the applicant's to create), honeypots, cookie banners, captchas.
-  const IGNORE = ['input[type="password"]', '[name^="hp_"]', '[id^="hp_"]', '[name*="honeypot" i]', '[id*="honeypot" i]', '[aria-label*="leave this field blank" i]', '[id^="ot-"]', "#onetrust-consent-sdk *", '[id*="recaptcha"]', '[name*="captcha"]', '[name="cf-turnstile-response"]'].join(", ");
+  // Pinpoint's hidden twin of each menu, there only so the browser can say "required".
+  const IGNORE = ['input[tabindex="-1"][autocomplete="off"][style*="opacity: 0"]', "#job-page-app-desktop-phone", 'input[type="password"]', '[name^="hp_"]', '[id^="hp_"]', '[name*="honeypot" i]', '[id*="honeypot" i]', '[aria-label*="leave this field blank" i]', '[id^="ot-"]', "#onetrust-consent-sdk *", '[id*="recaptcha"]', '[name*="captcha"]', '[name="cf-turnstile-response"]'].join(", ");
   const OPTIONS = '[role="option"], .oj-listbox-result-label, .sapMSelectList li, .sapMComboBoxList li, .pl-select__option, .fab-MenuOption, .fab-Select__option, .ant-select-item-option, .rw-list-option';
 
   // name, host, Autograph's adapter (when it has one), and settings for shared/form.js.
@@ -31,6 +32,8 @@
     { name: "teamtailor", host: /\.teamtailor\.com$/, ag: "TEAMTAILOR" },
     // Not covered by either project.
     { name: "pinpoint", host: /\.pinpointhq\.com$/ },
+    // Only where the applicant allowed the site: no fixed address of its own here (background.js OWN_SYSTEMS).
+    { name: "workstream", host: /^www\.workstream\.us$/, skipFile: "" },
     { name: "jazzhr", host: /\.applytojob\.com$/ },
     { name: "dayforce", host: /\.dayforcehcm\.com$/ },
     { name: "adp", host: /^(workforcenow|myjobs|recruiting)\.adp\.com$/ },
@@ -102,6 +105,12 @@
       const own = (ctrl.id && text(document.querySelector(`label[for="${CSS.escape(ctrl.id)}"]`))) || text(ctrl.closest("label"))
         || (ctrl.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => text(document.getElementById(id))).join("").trim();
       if (isDialPicker(ctrl)) return { label: "Phone country code" };
+      // Pinpoint's day / month / year menus share one title ("From", "To").
+      const part = ctrl.matches(".date-select select") && ctrl.id.match(/^(.*)_([123])i$/);
+      if (part) {
+        const t = text(document.querySelector(`label[for="${CSS.escape(part[1])}"]`)).replace(/^from$/i, "Start").replace(/^to$/i, "End");
+        return { label: `${t} ${{ 1: "year", 2: "month", 3: "day" }[part[2]]}` };
+      }
       if (own) return null;
       let label = "";
       try { label = ag.getFieldLabel?.(ctrl) || ""; } catch {}
@@ -169,6 +178,17 @@
       },
       async search(f, term) {
         if (f.ctrl.tagName !== "INPUT" || f.ctrl.readOnly || f.ctrl.value === term) return;
+        // A long list (countries) draws only the rows in view, and typing closes it: scrolled to the row instead.
+        const long = listOf(f.ctrl)?.querySelector('[class*="menu-list"]');
+        if (term && long && long.scrollHeight > 4000) {
+          for (let y = 0; y < long.scrollHeight && long.isConnected; y += 1500) {
+            long.scrollTop = y;
+            long.dispatchEvent(new Event("scroll"));
+            await sleep(80);
+            if (rows().some((o) => norm(o.text) === norm(term))) break;
+          }
+          return;
+        }
         const before = rows().map((o) => o.text).join("|");
         if (listOf(f.ctrl) && /state/i.test(f.ctrl.id)) term = Object.keys(STATES).find((k) => norm(STATES[k]) === norm(term)) || term;
         await typeInto(f.ctrl, term, { blur: false });
@@ -190,6 +210,12 @@
       },
       async close() {
         await closeAny();
+        // A tab in the background gets no focus events: BambooHR's menu went on believing it had the keyboard, and the
+        // letters typed into the next boxes picked whatever option starts with them ("Hawaii" for Bayern).
+        if (owner?.isConnected && owner.tagName !== "INPUT") {
+          owner.blur();
+          for (const [t, bubbles] of [["blur", false], ["focusout", true]]) owner.dispatchEvent(new FocusEvent(t, { bubbles }));
+        }
         owner = null;
       },
     };
@@ -260,6 +286,7 @@
       beforeUpload: () => { if (site.name === "jazzhr") document.querySelector("#resumator-choose-upload")?.click(); },
       keepPrefilled: true,
       plainLocationFallback: true,
+      addWork: site.name === "paylocity" ? '[data-automation-id="btnAddWorkHistory"]' : site.name === "dayforce" ? '[test-id="add-workhistory-record"]' : "",
       jobMeta: () => ({ role: text(document.querySelector("h1")) }),
     });
     const { setField, currentValue } = adapter;

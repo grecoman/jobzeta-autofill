@@ -207,7 +207,8 @@
     // year or date, "Still work here", location, description) belong to it, up to the first field that isn't one. The
     // Nth block takes the Nth experience (`workIdx`; the current one first).
     const WORK_ANCHOR = /^(most recent |current |previous |last |latest )?(company|employer|organi[sz]ation)( name)?$/;
-    const WORK_WORDS = /\b(company|employer|organi[sz]ation|role|title|job title|position|start (date|year|month)|end (date|year|month)|still work\w*|currently work\w*|work here|current(ly)? (employed|working)|location|responsibilities|description)\b/;
+    const WORK_WORDS = /\b(company|employer|organi[sz]ation|role|title|job title|position|start (date|year|month|day)|end (date|year|month|day)|still work\w*|currently work\w*|work here|current(ly)? (employed|working)|location|responsibilities|description)\b/;
+    const WORK_MORE = /^(country|city|town|state|state province|province|county|address line [123]|zip( code| postal code)?|postal code|division( dept)?|department|supervisor|salary|(ending |final )?pay|reason for leaving|duties( and responsibilities)?)$/;
     const workLike = (x) => !norm(x.label || "") || DATE_PART.test(norm(x.label)) || (!ADD_ANOTHER.test(norm(x.label)) && WORK_WORDS.test(norm(x.label)) && norm(x.label).length <= 60);
     const docOrder = (p, q) => (p.c.compareDocumentPosition(q.c) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     function markWorkBlocks(fields) {
@@ -218,9 +219,14 @@
         s.workBlock = true;
         s.workIdx = idx++;
         const run = [s];
+        // The title, and the "Current job" box, may come just before the employer (Dayforce).
+        for (let i = order.indexOf(s) - 1; i >= 0 && !order[i].workBlock && !order[i].eduBlock && /^((job |position )?title|position|role|current (job|position))$/.test(order[i].nl); i--) { order[i].workBlock = true; order[i].workIdx = s.workIdx; run.unshift(order[i]); }
         for (let i = order.indexOf(s) + 1; i < order.length; i++) {
           const x = order[i];
-          if (x.eduBlock || WORK_ANCHOR.test(x.nl) || !workLike(x)) break;
+          // Once it shows dates it's a past job: the place and the rest that follow are that job's, never the applicant's own.
+          const more = !x.eduBlock && run.some((y) => /^(start|from)\b/.test(y.nl)) && WORK_MORE.test(x.nl);
+          if (more && !workLike(x)) x.workExtra = true;
+          if (x.eduBlock || WORK_ANCHOR.test(x.nl) || (!workLike(x) && !more)) break;
           x.workBlock = true;
           x.workIdx = s.workIdx;
           run.push(x);
@@ -320,12 +326,17 @@
     }
     // Radios / checkboxes are grouped by their fieldset (or name, or for nameless radios / checkboxes their option
     // list), toggle buttons by their parent; everything else is one control.
+    // A fieldset around a whole section ("Questions", Pinpoint) holds several radio questions, each with its own name.
+    function sectionOfRadios(set) {
+      const names = [...set.querySelectorAll('input[type="radio"]')].map((r) => r.name).filter(Boolean);
+      return new Set(names).size > 1 && new Set(names).size < names.length;
+    }
     function groupsOf(ctrls) {
       const keys = [];
       const byKey = new Map();
       for (const el of ctrls) {
         let k = el;
-        if (el.type === "radio" || el.type === "checkbox") k = el.closest("fieldset") || (el.type === "checkbox" && cfg.checkboxGroup?.(el)) || (el.name ? "name:" + el.name : (el.type === "radio" ? radioGroupOf(el) : checkboxGroupOf(el)) || el);
+        if (el.type === "radio" || el.type === "checkbox") k = (el.type === "radio" && el.name && el.closest("fieldset") && sectionOfRadios(el.closest("fieldset")) ? "name:" + el.name : el.closest("fieldset")) || (el.type === "checkbox" && cfg.checkboxGroup?.(el)) || (el.name ? "name:" + el.name : (el.type === "radio" ? radioGroupOf(el) : checkboxGroupOf(el)) || el);
         else if (isToggleBtn(el)) k = el.parentElement;
         if (!byKey.has(k)) {
           byKey.set(k, []);
@@ -662,7 +673,7 @@
       const byPos = (list) => list[f.nth ?? 0] || (list.length === 1 ? list[0] : null);
       const fresh =
         (f.refKey && byPos(all.filter((x) => x.refKey === f.refKey))) ||
-        byPos(all.filter((x) => x.type === f.type && x.nl === f.nl && isEduField(x) === isEduField(f)));
+        byPos(all.filter((x) => x.type === f.type && x.nl === f.nl && isEduField(x) === isEduField(f) && (x.history?.kind || "") === (f.history?.kind || "") && !!x.workBlock === !!f.workBlock));
       if (fresh) {
         dbg(`${f.label.slice(0, 60)}: field was re-rendered, using the live one (id "${f.id}" is now "${fresh.id}")`);
         Object.assign(f, fresh);
@@ -1791,12 +1802,14 @@
 
     // The value a field shows now, as text ("" when empty): text, a select's chosen option, a
     // react-select's value, the checked radio / pressed toggle. Other types return "" (not compared).
+    // A box that turns what's typed into tags and empties itself (Paylocity's certificates): its tags are its value.
+    const tagsOf = (el) => [...(el?.closest?.(".react-tagsinput")?.querySelectorAll(".react-tagsinput-tag") || [])].map((t) => t.textContent.trim()).filter(Boolean).join(", ");
     function currentValue(f) {
       switch (f.type) {
         case "text":
         case "textarea":
         case "date":
-          return dialOnly(f) ? "" : (f.ctrl.value || "").trim();
+          return dialOnly(f) ? "" : (f.ctrl.value || "").trim() || tagsOf(f.ctrl);
         case "dropdown":
           if (f.kind === "native") return isFilled(f) ? (f.ctrl.selectedOptions[0]?.text || "").trim() : "";
           return reactValue(f);
@@ -1827,7 +1840,7 @@
         case "text":
         case "textarea":
         case "date":
-          return !!f.ctrl.value.trim() && !dialOnly(f);
+          return (!!f.ctrl.value.trim() || !!tagsOf(f.ctrl)) && !dialOnly(f);
         case "dropdown":
           if (f.kind === "native") return (f.ctrl.selectedIndex > 0 && !NO_ANSWER.test(f.ctrl.selectedOptions[0]?.text || "")) || (!!f.ctrl.value && !!selectOptions(f.ctrl).find((o) => o.value === f.ctrl.value));
           return !!reactValue(f);
@@ -1850,7 +1863,7 @@
     // and dates stay as the form has them (`notMine`); the school's own fields take the entry with that school's name.
     const HISTORY = /\b(work|employment|education|references?)[-_ ]?(history|experience|entry|list)?[-_ ]?(group|item|entry|block|record)\b|\b(work|employment|education)-?(history|experience)\b/i;
     const HISTORY_NAME = { work: /\b(company|employer)( name)?\b/, education: /\b(school|university|college|institution)( name)?\b/, reference: /\breference|^(full |first )?name\b/ };
-    const WORK_OWN = /\b(company|employer|position|title|role|responsibilities|description|start|end|from|to|location|city|state|currently work\w*|still work\w*)\b/;
+    const WORK_OWN = /\b(company|employer|position|title|role|responsibilities|description|start|end|from|to|location|city|state|country|currently work\w*|still work\w*)\b/;
     const inBlockName = (el, fields) => fields.find((x) => x.type === "text" && el.contains(x.c) && HISTORY_NAME.work.test(x.nl) && !/\b(website|phone|address)\b/.test(x.nl));
     function markHistory(fields) {
       if (cfg.eduBlocks || cfg.repeatables) return;
@@ -1873,7 +1886,7 @@
         // says; its blanks are filled when that employer is one of yours.
         const shows = named ? norm(named.ctrl.value) : "";
         const known = shows ? (AAF.experiencesByRecency?.(AAF.state?.profile || {}) || []).filter((r) => norm(r.x.company || "") === shows) : [];
-        if (known.length === 1 && !isFilled(f) && WORK_OWN.test(f.nl) && !/\b(phone|website|address|email|supervisor)\b/.test(f.nl)) {
+        if (known.length === 1 && (!isFilled(f) || (/^country\b/.test(f.nl) && !AAF.editedByUser?.(f))) && WORK_OWN.test(f.nl) && !/\b(phone|website|address|email|supervisor)\b/.test(f.nl)) {
           f.workBlock = true;
           f.workIdx = (AAF.experiencesByRecency(AAF.state.profile)).findIndex((r) => r.x === known[0].x);
           continue;
@@ -2863,6 +2876,10 @@
         dbg(`education: ${f.label}: the school field shows ${shown ? `"${shown}"` : "nothing"}${other ? `, entering "${x.school}"` : ", so this stays blank"}`);
         return other ? x.school || undefined : AAF.SKIP; // blank by design: handled, not a gap
       }
+      const level = AAF.levelOf(String(x.degreeOptions || "").split("\n")[0]);
+      if (/^(school|institution) type$|^type of (school|institution)$/.test(f.nl)) return level === 2 ? [["High School", "High School / GED"]].flat() : /\bcommunity college\b|\bcity colleges?\b/i.test(x.school || "") || level === 3 ? ["Community College", "College", "College / University"] : level >= 4 ? ["College / University", "University", "College or University", "Four Year College", "4 Year College", "Undergraduate"] : undefined;
+      // A high school isn't an answer to "College/University".
+      if (level === 2 && /\b(college|university)\b/.test(f.nl) && !/\b(high )?school\b/.test(f.nl)) return undefined;
       if (/school|university|institution|college/.test(L)) {
         if (!x.school) return undefined;
         const aliases = /\|/.test(x.schoolAliases || "") ? splitAlts(x.schoolAliases) : String(x.schoolAliases || "").split(",").map((t) => t.trim()).filter(Boolean);
@@ -3026,7 +3043,7 @@
     }
 
     // Experiences in your order with the current one first ("Most recent company").
-    const STILL_WORK = /\b(still|currently) work\w*|\bwork here\b|\bcurrent(ly)? (employed|working)\b/;
+    const STILL_WORK = /^current (job|position|role|employer|employment)$|\b(still|currently) work\w*|\bwork here\b|\bcurrent(ly)? (employed|working)\b/;
     // A text box whose own hint is a month and a year ("MM/YYYY", Paylocity): the whole date, not its month.
     const WHOLE_DATE = (f) => f.type === "text" && /^\s*mm\s*[\/.-]\s*yyyy\s*$/i.test(f.ctrl?.getAttribute?.("placeholder") || "");
     function workValue(f, x) {
@@ -3036,9 +3053,10 @@
       if (/\b(role|title|position)\b/.test(f.nl)) return x.title || undefined;
       if (/\blocation\b/.test(f.nl)) return x.location || undefined;
       const [, town, st] = String(x.location || "").match(/^([^,]+),\s*([^,]+)$/) || [];
-      if (/^city\b/.test(f.nl)) return town || undefined;
-      if (/^state\b/.test(f.nl)) return st ? [st, ...(AAF.stateNames?.(st) || [])] : undefined;
-      if (/\b(description|responsibilities)\b/.test(f.nl)) return x.description || undefined;
+      if (/^(city|town)\b/.test(f.nl)) return town || undefined;
+      if (/^country\b/.test(f.nl)) { const c = [...AAF.scope.placeOf(x.location).codes].filter((y) => y !== "*"); return c.length === 1 ? AAF.scope.countryNames(c[0]) : undefined; }
+      if (/^state\b/.test(f.nl)) return st && !(/[a-z]{3}/i.test(st) && AAF.scope.codeOf(st) && !AAF.stateNames?.(st)?.length) ? [st, ...(AAF.stateNames?.(st) || [])] : undefined;
+      if (/\b(description|responsibilities|duties)\b/.test(f.nl)) return x.description || undefined;
       const start = /\b(start|from)\b/.test(L);
       const end = /\b(end|to|until)\b/.test(L);
       if (!start && !end) return undefined;
@@ -3046,17 +3064,34 @@
       const m = monthNum(start ? x.startMonth : x.endMonth);
       const y = start ? x.startYear : x.endYear;
       if (WHOLE_DATE(f)) return y && m ? `${String(m).padStart(2, "0")}/${y}` : undefined; // one box for month and year
+      if (/\bday\b/.test(f.nl)) return y ? ["1", "01"] : undefined; // saved as a month and a year
       if (/\bmonth\b/.test(L)) return monthAlts(m);
       if (/\byear\b/.test(L)) return y || undefined;
       if (f.type === "date") return y ? { month: m, year: y } : undefined;
       return y ? (m ? `${String(m).padStart(2, "0")}/${y}` : String(y)) : undefined;
+    }
+    // The earlier jobs, where the form has its own button for one more: only while the job before it could be filled in
+    // whole. A form that wants each employer's street and phone would get more blanks, not more answers.
+    async function moreWork(p, stats) {
+      const all = () => discover().filter((f) => f.workBlock), last = () => Math.max(-1, ...all().map((f) => f.workIdx || 0));
+      const jobs = (AAF.experiencesByRecency?.(p) || []).length;
+      // Anything required still open in that job, its address included.
+      const unfinished = (i) => { const mine = all().filter((f) => (f.workIdx || 0) === i), els = new Set(mine.map((f) => f.history?.el).filter(Boolean)); return discover().some((f) => (mine.some((x) => x.c === f.c) || els.has(f.history?.el)) && f.required && !isFilled(f)); };
+      for (let n = last() + 1; n > 0 && n < Math.min(jobs, 5); n++) {
+        const btn = [...document.querySelectorAll(cfg.addWork)].find((b) => visible(b) && !b.disabled);
+        if (!btn || unfinished(n - 1)) return;
+        if (!click(btn) || !(await waitFor(() => last() >= n, 3000))) return void dbg("work experience: the Add button gave no new block");
+        dbg(`work experience: added a block for your job ${n + 1}`);
+        await waitQuiet(formRoot(), 300, 1500);
+        await fillWork(p, stats, true);
+      }
     }
     async function fillWork(p, stats, late = false) {
       // By recency (the current job, else the latest end date), never list order (Tidewater: "Current Company" / "Current
       // Job Title" as block 1 got entry 1, an old internship); one function with the profile-fact rule (shared/profile.js).
       const ranked = AAF.experiencesByRecency ? AAF.experiencesByRecency(p) : (p.experiences || []).map((x) => ({ x, why: "" }));
       const ordered = ranked.map((r) => r.x);
-      const fields = stillFirst(discover().filter((f) => f.workBlock && sectionNew(f) && !(late && isFilled(f))), (f) => f.workIdx || 0, (f) => STILL_WORK.test(f.nl));
+      const fields = stillFirst(discover().filter((f) => f.workBlock && sectionNew(f) && !(late && isFilled(f) && !/^country\b/.test(f.nl))), (f) => f.workIdx || 0, (f) => STILL_WORK.test(f.nl));
       for (const r of ranked) {
         const i = ordered.indexOf(r.x);
         if (!fields.some((f) => (f.workIdx || 0) === i) || AAF.namedLogged?.has("worktakes|" + i)) continue;
@@ -3082,6 +3117,7 @@
         }
         if (v === undefined) {
           dbg(`work experience: ${name}: nothing in your profile for it, left for you`);
+          if (f.workExtra && !f.required) continue;
           mark(f, "needs");
           stats.needs++;
           continue;
@@ -3094,8 +3130,11 @@
         }
         dbg(`work experience: ${name} <- ${show(v?.checked !== undefined ? (v.checked ? "checked" : "unchecked") : v)} (${x.title || "?"} at ${x.company || "?"}, blue)`);
         const ok = await setField(f, v?.checked !== undefined ? v.checked : v);
-        if (ok) mark(f, "review");
-        else {
+        if (ok) {
+          mark(f, "review");
+          // Another country redraws the rest of that address (Paylocity): its fields are read again.
+          if (/^country\b/.test(f.nl)) { await waitQuiet(formRoot(), 300, 1500); return fillWork(p, stats, late); }
+        } else {
           mark(f, "needs");
           stats.needs++;
         }
@@ -3154,6 +3193,7 @@
       await fillEducation(p, stats, late);
       await fillWork(p, stats, late);
       if (late) return;
+      if (cfg.addWork) await moreWork(p, stats);
       if (cfg.repeatables) await fillBlocks(p, stats);
       await fillSchoolNotListed(p);
     }

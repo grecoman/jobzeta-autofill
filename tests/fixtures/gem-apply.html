@@ -19,7 +19,7 @@ window.addEventListener("error", (e) => window.__errors.push("error: " + e.messa
 window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
 const STORE = {
   profile: {
-    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    country: "United States of America", firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
     linkedin: "https://www.linkedin.com/in/test/",
     experiences: [{ company: "Examplecorp", title: "Engineering Intern" }],
     answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", previousEmployers: "Examplecorp" },

@@ -4,6 +4,7 @@
 (() => {
   const ORIGIN = "https://jobzeta.com";
   const STATES = Object.fromEntries("AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|DC District of Columbia|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming".split("|").map((s) => [s.slice(0, 2), s.slice(3)]));
+  const PROVINCES = Object.fromEntries("ON Ontario|QC Quebec|BC British Columbia|AB Alberta|MB Manitoba|SK Saskatchewan|NS Nova Scotia|NB New Brunswick|NL Newfoundland and Labrador|PE Prince Edward Island|YT Yukon|NT Northwest Territories|NU Nunavut".split("|").map((s) => [s.slice(0, 2), s.slice(3)]));
   const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   const yes = (v) => (v === "yes" ? "Yes" : v === "no" ? "No" : "");
   const isUS = (c) => /^(united states( of america)?|usa?|u\.s\.a?\.?)$/i.test((c || "").trim());
@@ -48,8 +49,8 @@
     const us = isUS(a.country);
     const status = w.citizenshipStatus || (w.usCitizen === "yes" ? "citizen" : "");
     const country = us ? "United States of America" : a.country || "";
-    const state = (us && STATES[(a.state || "").toUpperCase()]) || a.state || "";
-    const abbr = Object.keys(STATES).find((k) => STATES[k] === state) || state;
+    const state = (us && STATES[(a.state || "").toUpperCase()]) || (/^canada$/i.test(country) && PROVINCES[(a.state || "").toUpperCase()]) || a.state || "";
+    const abbr = Object.keys(STATES).find((k) => STATES[k] === state) || Object.keys(PROVINCES).find((k) => PROVINCES[k] === state) || state;
     const dial = String(p.phoneCountryCode || "").replace(/\D/g, "");
     // The only dates can be in a note: "In progress, estimated completion 12/2026".
     const education = (ctx.education || []).map((x) => {
@@ -62,11 +63,11 @@
     const profile = {
       firstName: p.firstName || "", lastName: p.lastName || "", preferredName: p.preferredName || "", email: p.email || "",
       // Outside the US and Canada the number keeps its country code, so no form can read it as a US one.
-      phone: dial && dial !== "1" && !String(p.phone || "").startsWith("+") ? `+${dial} ${p.phone || ""}` : p.phone || "",
+      phone: dial && dial !== "1" && !String(p.phone || "").startsWith("+") ? `+${dial} ${String(p.phone || "").replace(dial === "39" ? /^\s+/ : /^\s*\(?0\)?(?!0)/, "")}` : p.phone || "",
       phoneType: "Mobile | Cell | Cellular | Cell Phone | Mobile Phone", phoneCountry: country,
       address1: a.line1 || "", address2: a.line2 || "", city: a.city || "", county: us ? a.county || "" : "", state, zip: a.postalCode || "", country,
       source: `${p.referralSource || "Job Board"} | Job Board | Online Job Board | Job Site | Online Job Posting | Internet | Other`, hearText: p.referralSource || "Job board",
-      linkedin: l.linkedin || "", github: l.github || "", website: l.portfolio || l.website || "", twitter: l.twitter || "", jobCompany: ctx.job?.company || "",
+      linkedin: l.linkedin || "", github: l.github || "", website: l.portfolio || l.website || "", twitter: l.twitter || "", jobCompany: ctx.job?.company || "", jobLocation: ctx.job?.location || "",
       resumeText: "", extraNotes: "", skills: (ctx.skills || []).join(", "), languages: [],
       experiences: (ctx.experience || []).map((x) => {
         const s = when(x.start), n = when(x.end);
@@ -75,8 +76,8 @@
       education: education.map((x) => ({ x, major: majorOf(x.degree, x.field) })).map(({ x, major }) => ({ school: x.school, schoolAliases: "", schoolSearch: x.school, degreeOptions: degreeSteps(x.degree), field: major, fieldFallbacks: majorFallbacks(major, x.degree), inProgress: !!x.inProgress, gpa: ed.gpa || "", startMonth: x.start.month, startYear: x.start.year, endMonth: x.end.month, endYear: x.end.year })),
       expectedGraduation: "", coverText: ctx.coverLetter?.text || "",
       applicationLocation: a.city ? { search: a.city, matches: [us && [a.city, abbr, "USA"], [a.city, state, us ? "United States" : country], [a.city, abbr]].filter(Boolean).map((x) => x.filter(Boolean).join(", ")).join(" | ") } : { search: "", matches: "" },
-      answers: { highestCompleted: highestCompleted(education.map((x) => ({ degree: x.degree, done: finished(x, now) }))), workAuth: yes(w.authorized), sponsorship: yes(w.needsSponsorship), over18: yes(w.over18), relocate: yes(w.willingToRelocate), citizen: status ? (status === "citizen" ? "Yes" : "No") : yes(w.usCitizen), citizenshipStatus: status, usPerson: usPerson(status), clearance: CLEARED[w.clearance] || "", clearanceLevel: w.clearance || "", shifts: w.shifts || [], essentialFunctions: yes(w.essentialFunctions), homeState: state, homeUS: a.country ? us : undefined, travel: "", restrictions: w.nonCompete === "no" ? "None" : "", sms: yes(w.textConsent), previousEmployers: (ctx.experience || []).map((x) => x.company).filter(Boolean).join(","), earliestStart: startDate(w.startAvailability, now), noticePeriod: w.noticePeriod || (/^\d{1,2} (day|week|month)s?$|^immediately$/i.test(String(w.startAvailability || "").trim()) ? w.startAvailability.trim() : ""), pay: pay.amount ? { min: pay.amount, max: pay.max || null, period: pay.period || "year", currency: pay.currency || "USD" } : null, officeMetro: a.city || "" },
-      eeo: { gender: eeo(e.gender), hispanic: e.race === "Hispanic or Latino" && eeo(e.hispanicLatino) === DECLINE ? "Yes" : eeo(e.hispanicLatino), race: eeo(e.race), veteran: eeo(e.veteran), disability: eeo(e.disability) },
+      answers: { highestCompleted: highestCompleted(education.map((x) => ({ degree: x.degree, done: finished(x, now) }))), yearsExperience: w.yearsExperience ?? "", workAuth: yes(w.authorized), sponsorship: yes(w.needsSponsorship), over18: yes(w.over18), relocate: yes(w.willingToRelocate), citizen: status ? (status === "citizen" ? "Yes" : "No") : yes(w.usCitizen), citizenshipStatus: status, nationality: w.citizenship || (status === "citizen" && us ? "United States" : ""), usPerson: usPerson(status), clearance: CLEARED[w.clearance] || "", clearanceLevel: w.clearance || "", shifts: w.shifts || [], essentialFunctions: yes(w.essentialFunctions), homeState: state, homeUS: a.country ? us : undefined, travel: "", restrictions: w.nonCompete === "no" ? "None" : "", sms: yes(w.textConsent), previousEmployers: (ctx.experience || []).map((x) => x.company).filter(Boolean).join(","), earliestStart: startDate(w.startAvailability, now), noticePeriod: w.noticePeriod || (/^\d{1,2} (day|week|month)s?$|^immediately$/i.test(String(w.startAvailability || "").trim()) ? w.startAvailability.trim() : ""), pay: pay.amount ? { min: pay.amount, max: pay.max || null, period: pay.period || "year", currency: pay.currency || "USD" } : null, officeMetro: a.city || "" },
+      eeo: { gender: eeo(e.gender), hispanic: e.race === "Hispanic or Latino" && eeo(e.hispanicLatino) === DECLINE ? "Yes" : eeo(e.hispanicLatino), race: eeo(e.race), veteran: /^i am not a protected veteran/i.test(e.veteran || "") ? "I am not a protected veteran | I am not a veteran | Not a veteran" : eeo(e.veteran), disability: eeo(e.disability), pronouns: p.pronouns || "" },
     };
     return { profile, resumeFile: pdf(ctx.resume), coverFile: pdf(ctx.coverLetter) };
   }

@@ -17,6 +17,10 @@
     const q = `${f.label || ""} ${f.desc || ""}`, n = f.nl || "";
     if (target === AAF.ATTEST) return "agreement";
     if (AAF.isSensitive(f)) return "private";
+    const S = AAF.scope;
+    if (S.signs(f.label)) return "agreement";
+    if (S.KNOWS.test(n) || S.FAMILY.test(n)) return "who they know, or family";
+    if (f.theirs || target?.theirs) return "work rights in another country";
     if (R.ATTEST_Q.test(n) || /\b(consent|e ?signature|signature)\b/.test(n)) return "agreement";
     if (AAF.isRelationshipQ(q) || /\brefer(s|red|ral|rals|rer|ring)?\b/.test(R.norm(String(f.label || "").replace(/\([^)?]*\b(etc|linkedin|indeed|job board)\b[^)?]*\)/gi, " ")))) return "who they know there";
     if (R.APPLIED_BEFORE.test(n)) return "applied before";
@@ -90,6 +94,11 @@
       if (!x || !Array.isArray(a.values) || !a.values.length) continue;
       const f = x.f.c.isConnected ? x.f : A.discoverFields().find((y) => y.id === x.f.id && y.nl === x.f.nl && y.type === x.f.type);
       if (!f || A.isFilled(f)) continue; // they answered it meanwhile
+      // A date in the form's own format: a masked box turned 2027-02-01 into 02/02/7020 (Workable).
+      const day = f.type === "text" && String(a.values[0]).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (day) a.values = [AAF.startText(f, { year: +day[1], month: +day[2], day: +day[3] })];
+      // A box for a whole date takes nothing less ("August 2027" became "2d mon 0yyy" in BambooHR's).
+      else if (f.type === "text" && /^\W*(dd|mm|yyyy)\W+(dd|mm|mon|month)\W+(dd|yyyy|yy)\W*$/i.test(f.ctrl?.getAttribute?.("placeholder") || "")) continue;
       if (!(await setField(f, f.type === "checkgroup" ? { checkAll: a.values, what: "your details" } : a.values[0]))) continue;
       unmark(f.c);
       mark(f, "review");

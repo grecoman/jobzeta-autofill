@@ -72,6 +72,8 @@
   // "I am a protected veteran, but I choose not to self-identify ..." declines the detail and still claims the status.
   const CLAIMS = /^(yes\b|i am an? |i have an? |i identify as )/;
 
+  // "Other Community Association" names one group; a saved "Other" isn't it.
+  const NAMED_OTHER = /^other (?!(please|specify|explain|not listed|source|describe|if)\b)\w/;
   function bestOption(options, wanted, minScore = 35) {
     const wants = expandWants(wanted);
     let best = null;
@@ -81,6 +83,9 @@
       if (!t) continue;
       for (const w of wants) {
         if (DECLINE.includes(w) && CLAIMS.test(t)) continue;
+        // "I am not a protected veteran" is never "Veteran", and a plain Yes never "Yes, ... at my own cost".
+        if (AAF.scope?.opposite(t, w) || (w === "yes" && AAF.scope?.OWN_COST.test(t))) continue;
+        if (w === "other" && NAMED_OTHER.test(t)) continue;
         const s = scoreOpt(t, w);
         if (s > bestScore) {
           best = o;
@@ -110,7 +115,7 @@
   function matchAlts(options, alts) {
     const exact = options.find((t) => alts.some((a) => canon(t) === canon(a))) || options.find((t) => alts.some((a) => sameField(t, a)));
     if (exact) return exact;
-    const hits = options.filter((t) => alts.some((a) => (isAbbrev(a) ? abbrevIn(t, a) : hasPosPhrase(t, a))));
+    const hits = options.filter((t) => alts.some((a) => (isAbbrev(a) ? abbrevIn(t, a) : hasPosPhrase(t, a) && !(norm(a) === "other" && NAMED_OTHER.test(norm(t))))));
     return hits.sort((x, y) => x.length - y.length)[0] || null;
   }
 

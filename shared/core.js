@@ -314,7 +314,7 @@
         // The rule's specific meaning goes with it ("the applicant lives in New York City today (not relocating)"), and an
         // option contradicting it (a relocation option for "you live there") is rejected: left for you (Kestrel).
         const alt = f.yesAlt && v === (f.yesAlt.for || "Yes") ? f.yesAlt : null;
-        const pool = alt?.not ? texts.filter((t) => !alt.not.test(norm(t)) && !/\b(not sure|unsure|other|prefer not|decline|rather not|don t know|dont know)\b/.test(norm(t))) : texts;
+        const pool = (alt?.not ? texts.filter((t) => !alt.not.test(norm(t)) && !/\b(not sure|unsure|other|prefer not|decline|rather not|don t know|dont know)\b/.test(norm(t))) : texts).filter((t) => !AAF.scope.agrees(t) && !AAF.scope.OWN_COST.test(norm(t)));
         if (alt?.not && pool.length < texts.length) dbg(`meaning "${v.toLowerCase()}" (${alt.detail}): left out ${show(texts.filter((t) => !pool.includes(t)))} (${pool.length ? "they contradict it or don't answer" : "every option contradicts it or doesn't answer; left for you"}): ${(f.label || "").slice(0, 60)}`);
         let hit = literal || !pool.length ? null : await AAF.mapMeaning(f, { meaning: v, what: "meaning", detail: alt?.detail || "" }, pool);
         if (hit && alt?.not && alt.not.test(norm(hit.text))) {

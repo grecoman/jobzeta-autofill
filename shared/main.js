@@ -98,10 +98,10 @@
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
   // shows its form only after you press its own Apply button says so; that button is yours to press.
-  let waiting = null, asked = false, hinted = false, pressed = 0, signIn = false, passed = 0;
+  let waiting = null, asked = false, hinted = false, pressed = 0, signIn = false, passed = 0, opened = {};
   const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
   if (AAF.alive()) tell("WAITING").then((r) => {
-    if (r?.waiting) return void waitForForm();
+    if (r?.waiting) { opened = r; return void waitForForm(); }
     waiting = 0;
     // A later step can be a single yes / no question, with nothing else to tell it's a form by.
     AAF.laterStep = !!(r?.next || r?.review);
@@ -199,10 +199,24 @@
     return boxes.some((x) => x.type === "password") && !document.querySelector('input[type="file"]') && boxes.filter((x) => x.type !== "password").length <= 10;
   }
   // Only an email box, on a system that asks who you are first (iCIMS), and nothing to press Apply on.
+  // A pop-up or a chat box alone (Oracle's "Career Coach") has nothing to fill: the form is still to come.
+  const hasQuestions = () => A.discoverFields().some((f) => f.type && f.c?.isConnected && (f.type === "file" || AAF.visible(f.c)));
   const whoPage = () => { const b = ACCOUNTS.has(A.name) && !globalThis.JZ_SYSTEM ? boxesNow() : []; return b.length === 1 && /e-?mail|log-?in|user/i.test(`${b[0].type} ${b[0].name} ${b[0].id} ${b[0].autocomplete}`) && !applyButton(); };
   const gate = () => signInPage() || whoPage() || [...document.querySelectorAll('input[type="password"], iframe[src*="captcha-delivery.com"]')].some(AAF.visible);
+  function closed() {
+    waiting = 0;
+    chrome.runtime.sendMessage({ type: "FORM_CLOSED" }).catch(() => {});
+    toast("This posting looks closed.", 20000);
+  }
   async function startWhenReady() {
     if (!waiting || asked || running) return;
+    // The posting is gone and the site shows its list, or another job: never apply to that one.
+    const away = opened.url && window.top === window ? globalThis.JZ_HOSTS.sentAway(opened.url, location.href) : "";
+    if (away === "other" || (away && !opened.led && !opened.signin && !signIn && !pressed)) {
+      if (Date.now() - waiting < 1000) return; // it may still be on its way
+      dbg(`the posting isn't here any more (${away === "other" ? "another job" : "the employer's list of jobs"}): ${location.pathname}`);
+      return closed();
+    }
     if (signIn) {
       // Past it without a new page: the posting's own Apply may be needed again.
       if (gate()) passed = 0;
@@ -210,7 +224,7 @@
       else if (Date.now() - passed > 3000) { signIn = false; pressed = passed = 0; waiting = Date.now(); }
       if (A.name === "workday" && /\/userhome\b/i.test(location.pathname)) tell("AT_HOME");
     } else if (A.name === "workday" && window.top === window && Date.now() - waiting > 2500 && /\/userhome\b/i.test(location.pathname)) tell("AT_HOME");
-    if (A.isFormPage() && !A.passiveFrame?.() && !signInPage() && (A.name !== "workday" || boxesNow().length)) { // Workday draws its steps bar before the step
+    if (A.isFormPage() && !A.passiveFrame?.() && !signInPage() && hasQuestions() && (A.name !== "workday" || boxesNow().length)) { // Workday draws its steps bar before the step
       if (!AAF.settled(5000)) return; // still loading, and looks it: the panel would make some pages start over
       asked = true;
       const r = await tell("FORM_READY");
@@ -235,10 +249,7 @@
       hinted = true;
       const H = globalThis.JZ_HOSTS;
       if (H.closedUrl(location.href) || H.closedText(document.body?.innerText)) {
-        waiting = 0;
-        chrome.runtime.sendMessage({ type: "FORM_CLOSED" }).catch(() => {});
-        toast("This posting looks closed.", 20000);
-        return;
+        return closed();
       }
       const step = [...document.querySelectorAll("main select, main input, form select, form input, select")].some((el) => AAF.visible(el) && !el.closest("nav, header, footer, [role=search]"));
       toast(step ? "Finish this step yourself. Autofill starts when the form opens." : "Press <b>Apply</b> on this page. Autofill starts when the form opens.", 20000);
@@ -299,6 +310,13 @@
   // Not when the field still shows what this extension wrote in this tab (`AAF.ours`): our own label clicks fire trusted
   // events too (during the fill, and in Ashby's re-check after it), and a rerun took them for your edits.
   const editedByUser = (f) => !AAF.ours?.(f) && [...userEdited].some((el) => el.isConnected && f.c?.contains(el));
+  // A country the form came with that isn't the one they live in, when neither they nor we chose it.
+  AAF.editedByUser = editedByUser;
+  AAF.presetCountry = (f) => {
+    const { codeOf } = AAF.scope, shown = f.type === "dropdown" && /^country\b/.test(f.nl || "") ? codeOf(AAF.adapter?.currentValue?.(f) || "") : null;
+    // Theirs in general, but a school of someone who worked abroad may be anywhere.
+    return !!shown && !!AAF.homeCountry && (shown !== codeOf(AAF.homeCountry) || ((!!f.eduBlock || f.history?.kind === "education") && !!AAF.workedAbroad)) && !AAF.ours?.(f) && !editedByUser(f);
+  };
   // Your own submit, once the site confirms it (shared/submitted.js).
   AAF.watchSubmission?.();
   // Types whose shown value is compared before writing (multiselect chips, checkboxes, dates and files
@@ -365,8 +383,8 @@
       }
       dbg(`reset after fill: ${f.label.slice(0, 80)}`);
       const g = liveOf(f) || f;
-      // A box that takes only digits kept the "2" of "2 weeks": blank says less than a wrong answer.
-      if (g.type === "text" && /^\d+$/.test(A.currentValue(g) || "") && /[a-z]/i.test(String(r.picked ?? r.v?.value ?? r.v))) await AAF.typeInto(g.ctrl, "");
+      // A box that takes only digits kept the "2" of "2 weeks", or "68,000" of "$68,000 a year": blank says less than a wrong answer.
+      if (g.type === "text" && /^\d[\d.,\s]*$/.test(A.currentValue(g) || "") && /[a-z]/i.test(String(r.picked ?? r.v?.value ?? r.v))) await AAF.typeInto(g.ctrl, "");
       if (g.c.dataset.wdaf === "review" || g.c.dataset.wdaf === "ai") stats.review = Math.max(0, stats.review - 1);
       mark(g, "needs");
       stats.needs++;
@@ -565,6 +583,8 @@
       await loadState();
       AAF.checkStop();
       const p = state.profile;
+      AAF.homeCountry = p?.country || "";
+      AAF.workedAbroad = (p?.experiences || []).some((x) => { const c = AAF.scope.placeOf(x.location || "").codes; return c.size > 0 && !c.has("*") && !c.has(AAF.scope.codeOf(AAF.homeCountry)); });
       const stats = { filled: 0, kept: 0, review: 0, needs: 0 };
       runStats = stats;
       clearMarks();
@@ -614,7 +634,7 @@
         return h && A.currentValue ? A.currentValue(h) : "";
       };
       // The job's location, only when an office-attendance question is on the page (read + logged once).
-      if (fieldsNow.some((x) => /\b(this|the|that) country\b|sponsor|\bauthori[sz]|\b(eligible|right) to work\b/.test(x.nl) || OFFICE_Q.test(x.nl) || (x.desc && x.nl.length <= 150 && OFFICE_Q.test(x.desc)))) ctx.job = await AAF.jobInfo();
+      if (fieldsNow.some((x) => AAF.scope.WORK_RIGHT.test(x.nl) || /\brelocat/.test(x.nl) || OFFICE_Q.test(x.nl) || (x.desc && x.nl.length <= 150 && OFFICE_Q.test(x.desc)))) ctx.job = await AAF.jobInfo();
       const profileTarget = (f, extra) => {
         const r = profileValue(f, p, extra ? { ...ctx, ...extra } : ctx);
         if (r === SKIP || r === undefined || r === ATTEST || r === NEEDS) return r;
@@ -821,6 +841,22 @@
         // earlier fill in this tab) is kept and counts as handled (Dodecal's rerun listed kept checkgroups as "unhandled").
         if (A.isFilled(f)) {
           if (!AAF.ours?.(f)) {
+            // The employer's page came with it chosen: nobody answered it. A yes / no question is asked again; a box that
+            // agrees to being kept or written to is cleared.
+            if (!editedByUser(f) && ["radio", "dropdown"].includes(f.type) && /^(yes|no|y|n|true|false)\b/i.test(A.currentValue?.(f) || "") && f.label) {
+              dbg(`the form came with "${A.currentValue(f)}" chosen, not by you: left for you: ${f.label.slice(0, 80)}`);
+              f.c.dataset.wdafPreset = "1";
+              mark(f, "needs");
+              stats.needs++;
+              f.markedNeeds = true;
+              continue;
+            }
+            if (!editedByUser(f) && f.type === "checkbox" && f.ctrl.checked && !f.required && /\b(future (applications?|opportunit\w+|roles?|openings?)|newsletter|marketing|job alerts?|talent (community|network|pool))\b/i.test(f.label)) {
+              dbg(`an opt-in the form came with ticked: cleared: ${f.label.slice(0, 80)}`);
+              await A.setField(f, false);
+              AAF.handled(f);
+              continue;
+            }
             dbg(`${f.label.slice(0, 60)}: kept "${String(A.currentValue?.(f) || "(filled)").slice(0, 60)}" (already answered)`);
             AAF.handled(f);
           }
@@ -960,6 +996,17 @@
           continue;
         }
         const empty = !A.isFilled(f);
+        // Taken for part of a job or school entry, which no entry then filled ("Current Employer" on its own): asked again.
+        if (empty && f.label && ["text", "dropdown", "radio"].includes(f.type)) {
+          const t = profileTarget({ ...f, section: "" });
+          if (t && typeof t === "object" && !t.empty && (await setField(f, t.value))) { markFilled(f, t, true); continue; }
+        }
+        // An employer's or school's country the form came with, for someone who lives elsewhere.
+        if (!empty && f.type === "dropdown" && /^country\b/.test(f.nl) && !editedByUser(f) && AAF.scope.codeOf(A.currentValue?.(f) || "") && AAF.scope.codeOf(p.country) !== AAF.scope.codeOf(A.currentValue(f))) {
+          dbg(`country the form came with ("${A.currentValue(f)}"), not yours: left for you`);
+          f.c.dataset.wdafPreset = "1"; mark(f, "needs"); stats.needs++;
+          continue;
+        }
         dbg(`unhandled field: ${(f.label || "(no label)").slice(0, 80)} (${f.type}, ${empty ? "empty" : "holds a value"})${empty && f.required ? "; left for you (yellow)" : ""}${f.label ? "" : `; no question label found, its markup: ${AAF.fieldHtml(f)}`}`);
         if (empty && f.required) {
           mark(f, "needs");

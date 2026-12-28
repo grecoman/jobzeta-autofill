@@ -21,7 +21,7 @@ window.addEventListener("error", (e) => window.__errors.push("error: " + e.messa
 window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
 const STORE = {
   profile: {
-    firstName: "Test", lastName: "Applicant",
+    country: "United States of America", firstName: "Test", lastName: "Applicant",
     experiences: [{ title: "Engineering Intern", company: "Examplecorp" }],
     answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", relocate: "Yes", previousEmployers: "Examplecorp" }, eeo: {}, api: { key: "" },
   },

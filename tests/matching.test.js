@@ -11,3 +11,7 @@ test("a degree lands on its own level", () => {
 test("an abbreviation counts only when it stands alone", () => {
   for (const [text, alt, yes] of [["Master of Business Administration (M.B.A.)", "B.A.", false], ["Bachelor of Applied Science (B.A.S.)", "BA", false], ["Bachelor of Arts (B.A.)", "BA", true], ["BA/BS", "BA", true], ["B.A. in History", "BA", true], ["To Be Determined", "BE", false]]) assert.equal(A.abbrevIn(text, alt), yes, text + " / " + alt);
 });
+test("a plain Other is never one named group", () => {
+  assert.equal(A.matchAlts(["Career Fair", "Other Community Association"], ["Job Board", "Other"]) || null, null);
+  assert.equal(A.matchAlts(["Career Fair", "Other (please specify)"], ["Job Board", "Other"]), "Other (please specify)");
+});

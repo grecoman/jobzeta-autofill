@@ -1,6 +1,6 @@
 // The service worker: starts and stops fills, talks to jobzeta.com, and passes messages between a Jobzeta page
 // (shared/site.js) and the employer's form (shared/main.js). It never submits anything.
-importScripts("shared/donetoast.js", "shared/answers.js", "shared/hosts.js", "jobzeta.js");
+importScripts("shared/donetoast.js", "shared/answers.js", "shared/scope.js", "shared/hosts.js", "jobzeta.js");
 
 // The applicant's details live in memory only: gone when the browser closes, never written to disk.
 chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" }).catch(() => {});
@@ -39,7 +39,7 @@ async function tellSite(jobId, state, extra = {}) {
 const validJob = ({ jobId, url }) => /^\d{1,18}$/.test(jobId) && URL.canParse(url) && new URL(url).protocol === "https:";
 // ---- Employers that keep the form on their own address (jobs.acme.com). Chrome asks the applicant for that one site, from
 // their own press on Jobzeta; until then Autofill can't see it. Our scripts go only into tabs opened from Jobzeta.
-const OWN_SYSTEMS = new Set(["successfactors", "eightfold", "recruitee"]);
+const OWN_SYSTEMS = new Set(["successfactors", "eightfold", "recruitee", "pinpoint", "workstream"]);
 const matchesPattern = (pattern, url) => new RegExp("^" + pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$").test(url || "");
 function ownSite({ url, system }) {
   const u = OWN_SYSTEMS.has(system) && URL.canParse(url) ? new URL(url) : null;
@@ -207,7 +207,7 @@ const HANDLERS = {
     const r = t[s.tab.id];
     if (!r?.start || Date.now() - r.at > waitMs(r)) return { waiting: false, review: !!r?.review && !r.sent, behind: !!r?.behind, ...(stepping(r) && { next: true, from: r.from }) };
     r.seen = true;
-    return { waiting: true };
+    return { waiting: true, url: r.url, led: !!r.led, signin: !!r.signin };
   }), send, { waiting: false }),
   // Its form is on screen. The first frame to say so fills it, once.
   FORM_READY: (msg, s, send) => reply((async () => {
@@ -283,6 +283,11 @@ const HANDLERS = {
       if (res.job) t[s.tab.id] = { ...(jobId && t[s.tab.id]), jobId: jobId ?? res.job.id, company: res.job.company, page, led: false, at: Date.now() };
       else if (res.ok && !jobId) delete t[s.tab.id];
     });
+    // It turned out to be a form for something else: the Jobzeta page mustn't wait for it.
+    if (r?.review && res.ok && !res.job && !jobId) {
+      await tellSite(r.jobId, "unsupported", { closed: true });
+      return { code: "stopped", error: "This isn't the job you opened." };
+    }
     return res;
   })(), send, { code: "unavailable", error: "Jobzeta couldn't load your details. Try again in a moment." }),
   JOBZETA_ANSWERS: (msg, s, send) => reply((async () => JOBZETA.answers((await tabRecord(s.tab.id))?.jobId, msg.questions))(), send, null),

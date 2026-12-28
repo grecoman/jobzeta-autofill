@@ -12,12 +12,15 @@
     [/\.recruitee\.com$/, /^\/(?:[a-z]{2}\/)?o\/([^/]+)/i, (m) => m[0] + "/c/new"],
     [/\.breezy\.hr$/, /^\/p\/([^/]+)/i, (m) => m[0] + "/apply"],
     [/\.pinpointhq\.com$/, /^\/[a-z-]+\/postings\/([0-9a-f-]{30,})/i, (m) => m[0] + "/applications/new"],
+    [/\.applytojob\.com$/, /^\/apply\/(?:jobs\/details\/)?(?!jobs\b)([0-9A-Za-z]{6,})(?=\/|$)/, (m) => m.input],
     [/^ats\.rippling\.com$/, /^\/(?:[a-z]{2}-[a-z]{2}\/)?[^/]+\/jobs\/([0-9a-f-]{30,})/i, (m) => m[0] + "/apply"],
   ];
   const find = (u) => { for (const [host, path, form] of SITES) { const m = host.test(u.hostname) && u.pathname.match(path); if (m) return { id: m[1].toLowerCase(), form: form(m) }; } return null; };
   // `system`: the hiring system behind an employer's own address (jobs.acme.com), where the host says nothing.
   function formUrl(raw, system) {
-    const u = parse(raw), s = u && (find(u) || (system === "recruitee" && /^\/(?:[a-z]{2}\/)?o\/[^/]+\/?$/i.test(u.pathname) && { form: u.pathname.replace(/\/$/, "") + "/c/new" }));
+    const u = parse(raw), s = u && (find(u) || (system === "recruitee" && /^\/(?:[a-z]{2}\/)?o\/[^/]+\/?$/i.test(u.pathname) && { form: u.pathname.replace(/\/$/, "") + "/c/new" })
+      || (system === "pinpoint" && /^\/[a-z-]+\/postings\/[0-9a-f-]{30,}\/?$/i.test(u.pathname) && { form: u.pathname.replace(/\/$/, "") + "/applications/new" })
+      || (system === "workstream" && /^\/j\/[^/]+\/[^/]+\/[^/]+\/[^/]+\/?$/i.test(u.pathname) && { form: u.pathname.replace(/\/$/, "") + "/apply" }));
     if (!s) return raw;
     u.pathname = s.form;
     return u.href;
@@ -40,7 +43,7 @@
     const icims = /\.icims\.com$/.test(u.hostname) && u.pathname.match(/\/jobs\/(\d+)/)?.[1];
     if (icims) return `${u.hostname}/${icims}`;
     // Eightfold and SuccessFactors on an employer's own address.
-    const own = u.pathname.match(/^\/careers\/job\/(\d+)/)?.[1] || (/^\/careers\/apply\b/.test(u.pathname) && u.searchParams.get("pid")) || u.pathname.match(/^\/talentcommunity\/apply\/(\d+)/)?.[1] || u.pathname.match(/^\/job\/[^/]+\/(\d{6,})\/?$/)?.[1];
+    const own = u.pathname.match(/^\/careers\/job\/(\d+)/)?.[1] || (/^\/careers\/apply\b/.test(u.pathname) && u.searchParams.get("pid")) || u.pathname.match(/^\/talentcommunity\/apply\/(\d+)/)?.[1] || u.pathname.match(/^\/job\/[^/]+\/(\d{6,})\/?$/)?.[1] || u.pathname.match(/^\/[a-z-]+\/postings\/([0-9a-f-]{30,})/i)?.[1]?.toLowerCase();
     if (own) return `${u.hostname}/${own}`;
     return u.hostname + u.pathname.replace(/\/(apply|application|confirmation|thanks|thank-you|c\/new)(\/.*)?$/i, "").replace(/\/+$/, "").toLowerCase();
   }
@@ -72,5 +75,19 @@
   const LATER = /\b(until|if|when|whenever|once|after|before|unless|as soon as|in case|will be|may be)\b/;
   const closedText = (text) => String(text || "").slice(0, 4000).split(/[.!?\n]+/).some((s) => GONE.test(plain(s)) && !LATER.test(plain(s)));
   const closedUrl = (raw) => { const u = parse(raw); return !!u && /(^|\.)workable\.com$/.test(u.hostname) && u.searchParams.has("not_found"); };
-  globalThis.JZ_HOSTS = { formUrl, jobKey, otherJob, thanksPage, confirmText, closedText, closedUrl };
+  // Opened one posting, and the site shows something else: "other" is another posting (never to be applied to), "list" the
+  // employer's own list of jobs, which is where these systems send a posting that's gone.
+  const LIST = /^\/?$|^\/(careers?|jobs?|openings|apply(\/jobs)?|careers?\/(list|jobs|search)|search|postings|vacancies|[a-z]{2}(-[a-z]{2})?(\/(postings|jobs|careers|search))?)\/?$|\/JobNotFound\b/i;
+  const JOBVITE_LIST = /^\/(careers\/)?[^/]+(\/(jobs|search|positions))?\/?$/i;
+  function sentAway(opened, now) {
+    const a = parse(opened), b = parse(now);
+    if (!a || !b || a.hostname.replace(/^(jobs|careers|www|app)\./, "") !== b.hostname.replace(/^(jobs|careers|www|app)\./, "")) return "";
+    const x = jobKey(opened), y = jobKey(now);
+    if (x === y) return "";
+    if (otherJob(x, y)) return "other";
+    const list = (u) => LIST.test(u.pathname) || (/(^|\.)jobvite\.com$/.test(u.hostname) && JOBVITE_LIST.test(u.pathname));
+    const id = x.split("/").pop();
+    return list(b) && !list(a) && !(id.length > 3 && now.toLowerCase().includes(id)) ? "list" : "";
+  }
+  globalThis.JZ_HOSTS = { sentAway, formUrl, jobKey, otherJob, thanksPage, confirmText, closedText, closedUrl };
 })();

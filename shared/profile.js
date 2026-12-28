@@ -201,35 +201,14 @@
     "brazil", "argentina", "chile", "colombia", "peru", "nigeria", "kenya", "south africa", "ghana", "ethiopia", "afghanistan", "iraq", "lebanon", "libya", "yemen", "myanmar",
     "united states of america", "united states", "u s a", "u s", "usa", "the us"].sort((a, b) => b.length - a.length);
   const COUNTRY_RX = new RegExp(`\\b(${COUNTRIES.join("|")})\\b`, "g");
-  const WORK_RIGHT = /authori[sz]ed to work|legally (authorized|eligible|permitted)|eligible to work|right to work|work authori[sz]ation|sponsor/;
-  const JOB_COUNTRY = /\b(this|the|that) country\b/;
-  // A job's place that is plainly another country: "Seoul, South Korea", never "Lebanon, PA" or "New Mexico".
-  const ABROAD = /\b(europe|emea|eu|european union|latam|latin america|apac|asia|africa|middle east|dach|nordics)\b|^(london|toronto|vancouver|montreal|berlin|munich|paris|dublin|amsterdam|madrid|barcelona|lisbon|warsaw|krakow|zurich|stockholm|bangalore|bengaluru|hyderabad|mumbai|delhi|new delhi|sydney|melbourne|tel aviv|tokyo|seoul|sao paulo)$/;
-  function jobAbroad(at) {
-    const parts = String(at || "").split(/[,;|/()\u2013\u2014-]/).map(norm).filter(Boolean);
-    const last = parts[parts.length - 1] || "";
-    if (!parts.length || parts.some((x) => US_NAME.test(x)) || STATE_ABBR[last] || Object.values(STATE_ABBR).some((x) => norm(x) === last)) return "";
-    return parts.filter((x) => ABROAD.test(x) || (x.match(COUNTRY_RX) || [])[0] === x).join(", ");
-  }
-  // The country a US applicant's work-authorization answers don't cover, or "": named in the question, or the job's own
-  // when the question says "this country".
-  function foreignWork(L, p, jobAt) {
-    if (!WORK_RIGHT.test(L)) return "";
-    if (p.country && !US_NAME.test(norm(p.country).replace(/^the /, "")) && !/^united states/.test(norm(p.country))) return "";
-    const named = (L.match(/\b(?:work|employment|employed|sponsorship|sponsor|visa)\b(?: \w+){0,4}? (?:in|within|for) (.*)$/) || [])[1] || "";
-    const all = [...new Set(L.replace(/\bnew mexico\b/g, " ").match(COUNTRY_RX) || [])];
-    const at = named.match(COUNTRY_RX) ? named : JOB_COUNTRY.test(L) ? norm(jobAt || "") : "";
-    if (!all.length && jobAbroad(jobAt)) return jobAbroad(jobAt);
-    const list = [...new Set(at.match(COUNTRY_RX) || [])];
-    return list.length && !list.some((c) => US_NAME.test(c)) && !/\b(usa|united states)\b/.test(at) ? list.join(", ") : "";
-  }
   // The countries a citizenship question names ("citizen, national or permanent resident of Iran, Cuba, North Korea
   // or Syria", "citizen of Canada"), from the words after "citizen / national / resident / citizenship ... of / from /
   // in" up to the end of that sentence; [] when it names none (or isn't such a question: "Are you a U.S. citizen?").
   function namedCountries(L) {
     const m = L.match(/\b(citizens?|nationals?|nationality|citizenship|residents?|residency)\b(?: \w+){0,6}? (?:of|from|in) (.*)$/);
     if (!m) return [];
-    return [...new Set(m[2].match(COUNTRY_RX) || [])];
+    const after = m[2].match(COUNTRY_RX);
+    return [...new Set(after || (/\b(these|those|the (above|listed|following)|any of the|one of the) (\w+ ){0,3}(countr\w+|nations?|places|regions)\b/.test(m[2]) && L.replace(/\b(u s|us|united states) (export|law|person|government)\w*\b/g, " ").match(COUNTRY_RX)) || [])];
   }
   const NEVER_SERVED = [["I have never served in the military", "Never served", "I have not served"], ["Not a veteran"], ["I am not a protected veteran"], ["No military service"], ["None"], ["Civilian"], ["Not applicable"]];
 
@@ -694,6 +673,14 @@
     if (["work authorization", "sponsorship"].includes(kind)) {
       const wantNone = (kind === "work authorization" && answer === "Yes") || (kind === "sponsorship" && answer === "No");
       const wantNeed = kind === "sponsorship" && answer === "Yes";
+      // A list of statuses: the one that covers theirs.
+      if (kind === "work authorization" && answer === "Yes") {
+        const st = p.answers?.citizenshipStatus, N = texts.map((t) => [t, norm(t)]);
+        const own = ["citizen", "permanent_resident"].includes(st) && N.find(([, n]) => /\bcitizen\b/.test(n) && /\b(permanent resident|green card)\b/.test(n) && !/\bnot\b/.test(n));
+        const any = p.answers?.sponsorship === "No" && N.filter(([, n]) => /\bauthori[sz]ed to work\b.*\bany (employer|company)\b/.test(n) && !/\b(not|only|require\w*)\b/.test(n));
+        if (own) return { text: own[0], why: "it covers your saved citizenship status" };
+        if (any?.length === 1) return { text: any[0][0], why: "you may work for any employer (your profile: no sponsorship needed)" };
+      }
       const outside = (x) => /\b(outside|not based in|not located in|abroad)\b/.test(norm(x));
       const none = texts.filter((x) => visaNeed(x) === "none" && !outside(x)), need = texts.filter((x) => visaNeed(x) === "need");
       if (wantNone && none.length === 1 && need.length) return { text: none[0], why: `it says you need no visa support / sponsorship (${kind === "sponsorship" ? 'your profile: sponsorship "No"' : "you are authorized to work in the U.S."}; the other option says you would need it)` };
@@ -714,7 +701,7 @@
       return t ? { text: t, why: kind === "sponsorship" ? `you don't need sponsorship (your profile: sponsorship "No")` : `your profile: ${kind} "No"` } : null;
     }
     const NEG = /\b(no|not|non|none|neither|n a|na|outside|other)\b/;
-    const ok = texts.filter((t) => t && !NEG.test(norm(t)));
+    const ok = texts.filter((t) => t && !NEG.test(norm(t)) && !AAF.scope?.OWN_COST.test(norm(t)));
     const yes = ok.find((t) => norm(t) === "yes") || ok.find((t) => /^yes\b/.test(norm(t)));
     if (yes) return { text: yes, why: "a yes option" };
     if (kind === "work authorization") {
@@ -774,8 +761,11 @@
     if (!d.day || !d.month) return p.expectedGraduation;
     return dateInFormat(f, d);
   }
+  const DD_MON = /\bdd([\/.\- ])mon(?:th)?\1yyyy\b/i; // "dd mon yyyy" (BambooHR in Canada): 01 Feb 2027
   function dateInFormat(f, d) {
     const hint = `${f.ctrl?.getAttribute?.("placeholder") || ""} ${f.label || ""}`;
+    const mon = hint.match(DD_MON);
+    if (mon) return [String(d.day).padStart(2, "0"), MONTH_NAMES[d.month - 1].slice(0, 3), d.year].join(mon[1]);
     const m = hint.match(/\b(mm|dd|yyyy|yy)([\/.\- ])(mm|dd)\2(yyyy|yy|mm|dd)\b|\b(yyyy)([\/.\- ])(mm)\6(dd)\b/i);
     const fmt = m ? m[0] : "MM/DD/YYYY";
     const two = (n) => String(n).padStart(2, "0");
@@ -785,10 +775,31 @@
   // Empty = they're yours, as before. A date in the past is never used.
   const dayNo = (d) => Date.UTC(d.year, d.month - 1, d.day || 1) / 864e5;
   const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  // Pay saved by the hour or the month, or in another currency: given as saved, never converted. A form that names another
+  // currency or another period is left for them.
+  const CURRENCY = { USD: /(?<![a-z])\$|\busd\b|\bdollars?\b/i, EUR: /€|\beur(os?)?\b/i, GBP: /£|\bgbp\b|\bpounds?\b/i, CAD: /\bcad\b|c\$/i, AUD: /\baud\b|a\$/i, INR: /₹|\binr\b|\brupees?\b|\blpa\b|\blakhs?\b/i, OTHER: /[¥₩₪₺₱฿₫₦]|\b(pln|chf|sek|nok|dkk|brl|mxn|sgd|krw|jpy|cny|hkd|aed|sar|ils|thb|baht|idr|php|myr|vnd|zar|ngn|kes|nzd|czk|huf|ron|pkr|bdt|cop|clp|ars|pen)\b/i };
+  const PER = { hour: /\b(hour|hourly)\b/, month: /\bmonth(ly)?\b/, year: /\b(annual|annually|annum|year|yearly)\b/, other: /\b(day|daily|week|weekly)\b/ };
+  function otherPay(f, pay, L) {
+    const raw = `${f.label || ""} ${f.desc || ""}`, cur = pay.currency || "USD", choice = ["radio", "dropdown"].includes(f.type);
+    if (/\b(current|currently|previous|prior|last|past|history|present|ending|starting salary|bonus|commission|equity|make|earn(ing|ed)?)\b/.test(L) || /^(do|does|is|are|would|will|can) \b/.test(L)) return undefined;
+    const said = Object.keys(CURRENCY).filter((c) => CURRENCY[c].test(raw)), per = Object.keys(PER).filter((k) => PER[k].test(L));
+    if ((said.length && !said.includes(cur)) || (per.length && !per.includes(pay.period))) return undefined;
+    if (choice) return /\b(type|period|frequency|basis|per|unit|interval)\b/.test(L) ? { steps: [{ hour: ["Hourly", "Per Hour", "Hour", "Hourly Rate", "Wage"], month: ["Monthly", "Per Month", "Month"], year: ["Annual", "Annually", "Yearly", "Per Year", "Year", "Salary", "Salaried"] }[pay.period]], what: "pay period" } : undefined;
+    if (!["text", "textarea"].includes(f.type)) return undefined;
+    if (/\b(max|maximum|up to|high|highest|upper)\b/.test(L)) return pay.max ? String(pay.max) : undefined;
+    // Digits alone say nothing about the period unless the form asks for that too.
+    const asked = per.includes(pay.period) || [...document.querySelectorAll("label")].some((x) => /\b(salary|pay) (type|period|frequency)\b/i.test(x.textContent || ""));
+    if (asked && (said.includes(cur) || cur === "USD")) return String(pay.min);
+    if (f.ctrl?.type === "number" || /^(numeric|decimal)$/.test(f.ctrl?.getAttribute?.("inputmode") || "")) return undefined; // it would keep the digits only
+    const n = (v) => ({ USD: "$", GBP: "£", EUR: "€" }[cur] || "") + v.toLocaleString("en-US") + ({ USD: 1, GBP: 1, EUR: 1 }[cur] ? "" : ` ${cur}`);
+    return `${n(pay.min)}${pay.max ? ` to ${n(pay.max)}` : ""} ${{ hour: "an hour", month: "a month", year: "a year" }[pay.period]}`;
+  }
   // Desired pay, from the applicant's own saved yearly range. Undefined = left for them: past or current pay, another
   // currency or period (never converted), a list of ranges, or anything that isn't plainly asking for a figure.
   function payAnswer(f, pay, L) {
-    if (!pay?.min || pay.period !== "year" || pay.currency !== "USD") return undefined;
+    if (!pay?.min) return undefined;
+    // Abroad, a bare 68000 reads as their currency.
+    if (pay.period !== "year" || pay.currency !== "USD" || pay.abroad) return otherPay(f, pay, L);
     const raw = String(f.label || "") + " " + (f.desc || "");
     // An hourly expectation from the yearly one, at 40 hours a week for 52 weeks. Never "do you accept this rate?".
     if (["text", "textarea"].includes(f.type) && /\b(hourly|per hour|an hour)\b/.test(L) && !/\b(annual|annually|yearly|per year|monthly|weekly|daily)\b/.test(L) &&
@@ -816,7 +827,7 @@
   function startText(f, d) {
     const hint = `${f.ctrl?.getAttribute?.("placeholder") || ""} ${f.label || ""}`;
     const two = (n) => String(n).padStart(2, "0");
-    if (/\b(mm|dd|yyyy|yy)([\/.\- ])(mm|dd)\2(yyyy|yy|mm|dd)\b|\byyyy[\/.\- ]mm[\/.\- ]dd\b/i.test(hint)) return dateInFormat(f, d);
+    if (DD_MON.test(hint) || /\b(mm|dd|yyyy|yy)([\/.\- ])(mm|dd)\2(yyyy|yy|mm|dd)\b|\byyyy[\/.\- ]mm[\/.\- ]dd\b/i.test(hint)) return dateInFormat(f, d);
     if (/\bmm ?[\/.\-] ?yyyy\b/i.test(hint)) return `${two(d.month)}/${d.year}`;
     if (/\byyyy ?[\/.\-] ?mm\b/i.test(hint)) return `${d.year}-${two(d.month)}`;
     if (/\bmonth,? (yyyy|year)\b/i.test(hint) && !/\bmonth ?\/ ?year\b/i.test(hint)) return `${MONTH_NAMES[d.month - 1]} ${d.year}`;
@@ -994,7 +1005,7 @@
     const m = L.match(NAMED_SCHOOL);
     if (!m) return undefined;
     const name = (m.groups?.school || "").trim();
-    if (!name) return undefined;
+    if (!name || /^(a |the |any )?(college|university|institute|school|academy)$/.test(name)) return undefined;
     const mine = (p.education || []).flatMap((x) => [x.school, ...splitAlts(String(x.schoolAliases || "").replace(/,/g, "|"))]).filter(Boolean).map(norm);
     const yes = mine.some((n) => n === name || (` ${n} `.includes(` ${name} `) && name.split(" ").length >= 2) || ` ${name} `.includes(` ${n} `));
     if (!namedLogged.has("namedschool|" + f.label)) {
@@ -1578,6 +1589,41 @@
 
     // About another employer, school or person (shared/form.js markHistory): never the applicant's own details.
     if (f.notMine) return SKIP;
+    // What the saved answers don't cover (shared/scope.js): signatures, who they know, their family, and work rights in a
+    // country they don't live in.
+    const SCOPE = AAF.scope, once = (k, m) => { if (!namedLogged.has(k + f.label)) { namedLogged.add(k + f.label); dbg(`${m}: ${String(f.label).slice(0, 80)}`); } };
+    if (f.type !== "file" && SCOPE.signs(f.label)) { once("sign|", "a signature: left for you"); return NEEDS; }
+    if (SCOPE.KNOWS.test(L) || (SCOPE.FAMILY.test(L) && f.type !== "checkbox")) { once("know|", "who you know / your family: left for you"); return NEEDS; }
+    const jobPlace = p.jobLocation || ctx.job?.location || "";
+    // "What is your work authorization? Do you require sponsorship?" in one box: a bare "No" answers half of it.
+    if (["text", "textarea"].includes(f.type) && /\b(what|describe|state) (is )?(your )?(current )?(work|employment) (authorization|authorisation|status|eligibility)\b/.test(L) && /\bsponsor/.test(L)) {
+      const st = { citizen: "U.S. citizen", permanent_resident: "Permanent resident (green card)" }[p.answers?.citizenshipStatus];
+      return st && p.answers?.sponsorship === "No" && SCOPE.codeOf(p.country) === "US" && SCOPE.workScope({ label: f.label, jobAt: jobPlace, home: p.country, city: p.city }).scope === "mine" ? FIX(`${st}. No sponsorship needed.`) : NEEDS;
+    }
+    if (SCOPE.WORK_RIGHT.test(L)) {
+      const s = SCOPE.workScope({ label: f.label, jobAt: jobPlace, home: p.country, city: p.city });
+      if (s.scope !== "mine") { once("workcountry|", `work rights are saved for ${p.country || "no country"}; ${s.why}, left for you`); f.theirs = true; return NEEDS; }
+    }
+    if (["radio", "dropdown"].includes(f.type) && SCOPE.PROTECTED(f.label)) return a.usPerson ? FIXYES(a.usPerson, "U.S. person") : NEEDS;
+    // Plain facts in longer words than the rules below read.
+    const isText = f.type === "text" || f.type === "textarea", choice = ["radio", "dropdown"].includes(f.type), LONG = norm(String(f.label || "").replace(/\([^)]*\)/g, " "));
+    if (isText && L.length <= 160 && !f.section) {
+      if (/\blegal first name\b|\bfirst name as (it )?(appears|shown)\b/.test(LONG) && !/\blast\b/.test(LONG)) return p.firstName;
+      if (/\blegal (last|family) name\b|\b(last|family) name as (it )?(appears|shown)\b/.test(LONG) && !/\bfirst\b/.test(LONG)) return p.lastName;
+      if (/\b(zip|postal) ?code\b/.test(LONG) && /\b(you|your|home|reside|live|residence)\b/.test(LONG) && !/\b(employer|company|school|work|job)\b/.test(LONG)) return p.zip || NEEDS;
+      if (p.city && /\bcity\b[^)]{0,30}\b(state|province|region)\b[^)]{0,20}\bcountry\b|\b(country and city|city and country)\b/i.test(f.label) && /\b(located|live|based|reside|residence|location|you)\b/.test(L)) return FIX([p.city, p.state, US_NAME.test(norm(p.country)) ? "United States" : p.country].filter(Boolean).join(", "));
+      if (/\b(how many|number of) weeks?\b.{0,20}\bnotice\b/.test(L)) {
+        const m = String(a.noticePeriod || "").match(/^(\d{1,2}) (day|week|month)s?$/i), w = m && (m[2] === "week" ? +m[1] : m[2] === "month" ? Math.round(+m[1] * 4.33) : Math.ceil(+m[1] / 7));
+        return w ? FIX(String(w)) : /^immediately/i.test(a.noticePeriod || "") ? FIX(/\bn ?\/? ?a\b/i.test(f.label) ? "N/A" : "0") : NEEDS;
+      }
+    }
+    if ((choice || isText) && /^(what is |whats |please (select|indicate|state) )?(your )?(primary |current )?(nationality|country of (citizenship|nationality)|citizenship( 1| country)?)$/.test(LONG) && a.nationality)
+      return isText ? FIX(a.nationality) : FIX({ choose: (t) => AAF.chooseCitizenship(t, a.citizenshipStatus) || SCOPE.chooseCountry(t, a.nationality), text: a.nationality, what: "nationality" });
+    if (choice && p.country && /^((current )?country( region)?|what country|which country) (of (your )?(current )?residence|do you (currently )?(live|reside) in|are you (currently )?(based|located) in)$/.test(LONG)) return FIX({ choose: (t) => SCOPE.chooseCountry(t, p.country), text: p.country, what: "country of residence" });
+    if (choice && p.state && /\b(current )?(state|province) (of|you) (your )?(current )?(residency|residence|reside in|live in)\b/.test(LONG) && LONG.length <= 70) return FIX([p.state, STATE_ABBR[norm(p.state)]].filter(Boolean));
+    const EMPLOYEE_OF = f.label.match(/^\s*(?:have you (?:ever )?been|are you or have you (?:ever )?been|were you (?:ever )?) an? (?:former )?employee (?:of|at) ([A-Z][^?,(]{1,60})\??\s*[*✱]?\s*$/);
+    if (choice && EMPLOYEE_OF) { const at = (p.experiences || []).some((x) => sameCompany(x.company, EMPLOYEE_OF[1].trim())); return MEANT(at, "previous worker", at ? "the applicant has worked there" : "the applicant has never worked there"); }
+    if (choice && /^(have|did) you (previously |ever )?work(ed)? (for|at|with) (this|our) (company|organi[sz]ation)( before| previously| in the past)?$/.test(LONG)) return MEANT(workedHereBefore(p), "previous worker", workedHereBefore(p) ? "the applicant has worked for this company before" : "the applicant has never worked for this company");
     // The cover letter written for this job, in a text box.
     if (["text", "textarea"].includes(f.type) && /^(your )?cover letter( text)?( optional)?$/.test(L) && p.coverText) return FIX(AAF.literal ? AAF.literal(p.coverText) : p.coverText);
     {
@@ -1768,7 +1814,7 @@
     // Not single checkboxes or notices ("I have read the pay transparency notice": the notice rule's). Never a veteran
     // / disability question (its legal text says "entitled to compensation").
     if (globalThis.AAF_QUESTION_RULES?.COMPENSATION_Q.test(L) && f.type !== "checkbox" && !/^(Veteran|Disability) status$/.test(eeoKindOf(norm(questionHead(f.label)))) && !(/\b(notice|transparency|policy|disclosure)\b/.test(L) && /\b(acknowledge|have read|i understand|i agree|i confirm|have reviewed)\b/.test(L))) {
-      const paid = payAnswer(f, a.pay, L);
+      const paid = payAnswer(f, a.pay && { ...a.pay, abroad: !!jobPlace && (() => { const at = SCOPE.placeOf(jobPlace); return at.codes.size > 0 && !at.codes.has("US"); })() }, L);
       if (paid !== undefined) {
         if (!namedLogged.has("comp|" + f.label)) {
           namedLogged.add("comp|" + f.label);
@@ -1927,6 +1973,8 @@
         return NEEDS;
       }
       const r = broad ? totalWorkMonths(p, broadFieldWhy) : totalWorkMonths(p);
+      // The years they saved themselves decide over a count from job dates, which often have no months.
+      if (!broad && isTotal && +a.yearsExperience > 0 && Math.floor(r.months / 12) !== +a.yearsExperience) { r.months = +a.yearsExperience * 12; r.notes.push("your saved years of experience"); }
       const yrs = Math.floor(r.months / 12);
       const rem = r.months % 12;
       const half = Math.floor((r.months / 12) * 2) / 2;
@@ -2550,8 +2598,10 @@
       if (field) return FIX(field);
     }
     if (["text", "textarea"].includes(f.type) && /^(name of )?(your )?(college|university|school)( or| and)? (college|university|school)( name| attended)?$/.test(L)) {
-      const school = (p.education || []).find((x) => String(x.school || "").trim())?.school;
+      // A high school is no answer to "College or University".
+      const college = !/\bschool\b/.test(L), school = (p.education || []).find((x) => String(x.school || "").trim() && !(college && AAF.levelOf?.(String(x.degreeOptions || x.degree || "").split("\n")[0]) === 2))?.school;
       if (school) return FIX(school);
+      if (college && p.education?.length) return f.required ? NEEDS : SKIP;
     }
     // One field for the whole address, only when the form doesn't split it into line / city / zip.
     if (/^(please (enter|provide) |what is )?(your )?((current|home|permanent|residential|full|complete|legal|mailing|street|postal|or) )*address$/.test(L) && ["text", "textarea"].includes(f.type) && !ctx.splitAddress)
@@ -2562,7 +2612,7 @@
     // Not a yes / no question that names a city ("Do you currently live in New York City?" got the home city).
     // A plain "City" box: part of a street address (the form has address line / zip fields) = your address city; on its
     // own = the application location search term's city (your address city when it is blank), like the city questions.
-    if (S(/\bcity\b|municipality/) && !/^(do|are|have|will|is|would|can|could) you\b/.test(L)) {
+    if (S(/\bcity\b|municipality|^(post )?town$/) && !/^(do|are|have|will|is|would|can|could) you\b/.test(L)) {
       if (ctx.splitAddress) return p.city;
       const ac = askCity(p);
       if (!namedLogged.has("cityalone|" + f.label)) {
@@ -2571,7 +2621,7 @@
       }
       return ac.city;
     }
-    if (S(/postal|\bzip(code)?\b/)) return p.zip;
+    if (S(/postal|\bpost ?code\b|\bzip(code)?\b/)) return p.zip;
     if (["radio", "dropdown", "text"].includes(f.type) && a.homeUS !== undefined && /^is your (current |primary |permanent |legal |main )*(residence|home|address)\b.{0,60}\b(in|within) the (united states( of america)?|u s|us|usa)$/.test(L)) return MEANT(a.homeUS, "lives in the United States", `the applicant's home address is ${a.homeUS ? "" : "not "}in the United States`);
     // "Do you currently reside in the United States?" / "... in New York?" (Stackline AV): Yes when the place is your
     // address country (any of its names), state or city; anything else is left for you. Only pure residence questions:
@@ -2694,7 +2744,7 @@
       });
       const raw = rawList ? norm(rawList.replace(/[,;/]+/g, " or ")).replace(/\b(currently|today|at this time|right now)\b/g, "").replace(/\s+/g, " ").trim() : place;
       const clean = (x) => {
-        let y = x;
+        let y = /^(alaska|hawaii|puerto rico)$/.test(norm(p.state)) ? x : x.replace(/^(the )?(continental|contiguous|mainland|lower 48) (?=u ?s|united states)/, "");
         for (let i = 0; i < 4; i++) y = y.replace(/^(the|either|greater)\s+/, "").replace(/\s+(metropolitan area|metro area|metro|area|region|bay area|bay)$/, "").replace(/\s+tri ?state$/, "").trim();
         return y;
       };
@@ -2954,14 +3004,7 @@
     const needsOne = [opening, askedPart(f.label)].some((s) => SPONSOR_ASK.test(s) && !WITHOUT.test(s));
     // Another country's rules: your answers are about the one you live in ("... eligible to work in Canada without
     // sponsorship?" got a US applicant's Yes; so did "eligible to work in this country?" on a job in Toronto).
-    const abroad = foreignWork(L, p, ctx.job?.location);
-    if (abroad) {
-      if (!namedLogged.has("workcountry|" + f.label)) {
-        namedLogged.add("workcountry|" + f.label);
-        dbg(`work authorization / sponsorship for other countries: asks about [${abroad}]; your profile answers are for the United States, left for you: ${f.label.slice(0, 80)}`);
-      }
-      return NEEDS;
-    }
+    // (decided at the top: shared/scope.js.)
     if (T(WITHOUT) && !needsOne) return FIXYES(a.workAuth, "work authorization");
     // "If hired, can you provide proof of eligibility?", "Can you provide documentation of your work
     // authorization upon hire?": the work-authorization answer (DataPilot; a follow-up revealed by
@@ -3021,6 +3064,8 @@
       return FIX({ choose, text: level === "no" ? "No" : "Yes", what: `willing to travel (${TRAVEL_NAMES[level]})` });
     }
     // Employment restrictions / non-compete (fixed answer: none).
+    // A saved "no non-compete" says nothing about confidentiality agreements, which most people have signed.
+    if (/\b(confidential\w*|non ?disclosure|nda|proprietary)\b/.test(L) && /\b(sign(ed)?|entered into|bound by|party to|subject to|agreements?)\b/.test(L) && RESTRICTION_Q.test(L) && a.restrictions === "None") return NEEDS;
     if (RESTRICTION_Q.test(L) && a.restrictions === "None") {
       if (exact || f.type === "text" || f.type === "textarea") return FIX(exact || "No, I have no employment restrictions.");
       return MEANT(false, "employment restrictions", "the applicant has no non-compete, non-solicit or other employment restrictions");
@@ -3050,6 +3095,13 @@
         }
         return FIX({ choose: (texts) => yesOption("relocation local", texts, p)?.text || null, text: "Yes", what: "relocation (local)" });
       }
+      const far = SCOPE.namedIn(f.label), town = SCOPE.placeOf((f.label.match(/\b(?:in|to|near) (?:the )?((?:[A-ZÀ-Þ][\p{L}.'-]+ ?){1,3})/u) || [])[1]?.trim() || "");
+      if (a.relocate === "Yes" && ((far.size && !far.has(SCOPE.codeOf(p.country))) || (town.codes.size && !town.codes.has(SCOPE.codeOf(p.country))) || (!far.size && !town.codes.size && jobPlace && SCOPE.abroad(jobPlace, p.country, p.city)) || SCOPE.OWN_COST.test(L))) {
+        once("relocfar|", "relocation to another country or at your own cost: left for you");
+        return NEEDS;
+      }
+      // "Without relocation assistance" gets no No either: they may live there already.
+      if (a.relocate === "No" && SCOPE.OWN_COST.test(L)) return NEEDS;
       if (!a.relocate) {
         if (!namedLogged.has("relocblank|" + f.label)) {
           namedLogged.add("relocblank|" + f.label);
@@ -3128,7 +3180,7 @@
         const x = places.find((pl) => isHome(pl, p));
         return x ? { part: x, e: `where you live (${homeName(p)})` } : null;
       };
-      const jobAt = ctx.job?.location || "";
+      const jobAt = p.jobLocation || ctx.job?.location || "";
       let hit = null;
       let why = "";
       if (offices.length > 1) {
@@ -3287,7 +3339,9 @@
     // institution do you attend?"
     if (/\b(which|what) (school|university|college|institution|educational institution) (are you (currently )?attending|do you (currently )?attend|did you (last )?attend|are you (currently )?enrolled|do you (currently )?go to)\b/.test(L) ||
       (ctx.category === "education status" && ["text", "dropdown", "multi"].includes(f.type) && /\b(school|university|college|institution)\b/.test(L) && !SCHOOL_NOT_LISTED.test(L))) {
-      const x = (p.education || [])[0];
+      // "... for your undergraduate studies": the bachelor's, not the latest one.
+      const want = /\b(undergrad\w*|bachelors?)\b/.test(L) ? 4 : /\b(graduate school|masters?|postgrad\w*)\b/.test(L) ? 5 : 0;
+      const x = want ? (p.education || []).find((y) => AAF.levelOf(String(y.degreeOptions || "").split("\n")[0]) === want) : (p.education || [])[0];
       if (!namedLogged.has("schoolq|" + f.label)) {
         namedLogged.add("schoolq|" + f.label);
         dbg(`school question: ${x?.school ? `"${x.school}" (school rule, blue)` : "no school in your profile, left for you"}: ${f.label.slice(0, 80)}`);
@@ -3528,6 +3582,7 @@
         namedLogged.add("gradprog|" + f.label);
         dbg(`graduate program question: ${grad ? "you have a graduate program in your education, left for you" : "no graduate (master's / PhD / MBA) program in your education -> No (blue)"}: ${f.label.slice(0, 80)}`);
       }
+      if (!grad && !p.education?.length) return NEEDS; // no schooling saved says nothing
       if (!grad) return MEANT(false, "graduate program question", "the applicant is in / has a bachelor's program only, no master's, PhD or MBA");
       return NEEDS;
     }
@@ -3690,5 +3745,5 @@
     const c = compact(name);
     return (CO_ALIASES.find((g) => g.some((x) => compact(x) === c)) || []).filter((x) => compact(x) !== c);
   };
-  Object.assign(AAF, { SPONSOR_ASK, AUTH_LIMIT_Q, openEndedAsk, yesNoAsk, askedPart, CLASS_YEAR_Q, classYearChoice, STATE_ABBR, SECURITIES_Q, OPEN_PROMPT, isLinkBox, dateInFormat, gradText, graduationChoice, companyAliases, STUDENT_NOW, studentNow, ageCandidates, ageRange, ageChoice, countryAlts, SCHOOL_NOT_LISTED, rankedPreference, fieldOfStudyValue, highestEducation, HIGHEST_EDU, samePrefill, matchesValue, today, isPreferred, headingBefore, GOV_ATTEST, ATTEST, namedLogged, sameCompany, exactCompany, namedCompanies, placeLevel, namedSchoolAnswer, profileValue, experiencesByRecency, recentExperience, placeKeys, samePlace, mentionsHome, GOV_PROJECTS, GOV_KINDS_RX: GOV_KINDS.map(([, , re]) => re), travelChoice, travelPick, travelLevel, fullAddress, TRAVEL_Q, RESTRICTION_Q, OFFICE_Q, NEEDS, inMetro, raceChoice, schoolKeyword, DEFAULT_LOCATION, DEFAULT_OFFICE_METRO });
+  Object.assign(AAF, { startText, SPONSOR_ASK, AUTH_LIMIT_Q, openEndedAsk, yesNoAsk, askedPart, CLASS_YEAR_Q, classYearChoice, STATE_ABBR, SECURITIES_Q, OPEN_PROMPT, isLinkBox, dateInFormat, gradText, graduationChoice, companyAliases, STUDENT_NOW, studentNow, ageCandidates, ageRange, ageChoice, countryAlts, SCHOOL_NOT_LISTED, rankedPreference, fieldOfStudyValue, highestEducation, HIGHEST_EDU, samePrefill, matchesValue, today, isPreferred, headingBefore, GOV_ATTEST, ATTEST, namedLogged, sameCompany, exactCompany, namedCompanies, placeLevel, namedSchoolAnswer, profileValue, experiencesByRecency, recentExperience, placeKeys, samePlace, mentionsHome, GOV_PROJECTS, GOV_KINDS_RX: GOV_KINDS.map(([, , re]) => re), travelChoice, travelPick, travelLevel, fullAddress, TRAVEL_Q, RESTRICTION_Q, OFFICE_Q, NEEDS, inMetro, raceChoice, schoolKeyword, DEFAULT_LOCATION, DEFAULT_OFFICE_METRO });
 })();
