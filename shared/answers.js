@@ -54,10 +54,11 @@
     if (/^mba$/.test(bare) || /\bmba\b|^masters? of business admin/.test(n)) return S("Master of Business Administration (M.B.A.) | Master of Business Administration | MBA | M.B.A.", "Master's Degree | Masters Degree | Master's | Masters");
     if (/\bjuris doctor\b/.test(n) || /^jd$/.test(bare)) return S("Juris Doctor (J.D.) | Juris Doctor | JD | J.D.");
     if (/\bdoctor of medicine\b/.test(n) || /^md$/.test(bare)) return S("Doctor of Medicine (M.D.) | Doctor of Medicine | MD | M.D.");
-    if (/\bdoctor of philosophy\b/.test(n) || /^phd/.test(bare)) return S("Doctor of Philosophy (Ph.D.) | Doctor of Philosophy | PhD | Ph.D.", "Doctorate | Doctorate Degree | Doctoral Degree");
+    if (/\bdoctor of philosophy\b/.test(n) || /^phd/.test(bare)) return S("Doctor of Philosophy (Ph.D.) | Doctor of Philosophy | PhD | Ph.D.", "Doctorate | Doctorate Degree | Doctoral Degree | Doctoral");
     if (/^associates?\b/.test(n) || /^(aa|as|aas)$/.test(bare)) return S("Associate's Degree | Associates Degree | Associate Degree | Associate's | Associates | Associate");
     if (/^masters?\b/.test(n) || /^(ma|ms|msc|meng|med|msw|mfa|mpa|mph)$/.test(bare)) return S(...(/\bof science\b/.test(n) || /^msc?$/.test(bare) ? ["Master of Science | MS | M.S. | MSc"] : /\barts\b/.test(n) || bare === "ma" ? ["Master of Arts | MA | M.A."] : []), "Master's Degree | Masters Degree | Master Degree | Master's | Masters | Master");
     if (/^bachelors?\b/.test(n) || /^(ba|bs|bsc|bba|beng|be|bfa|bsn|bas|bsba|bse)$/.test(bare)) return S(...(/\bof science\b/.test(n) || /^bsc?$/.test(bare) ? ["Bachelor of Science | BS | B.S. | BSc"] : /\barts\b/.test(n) || bare === "ba" ? ["Bachelor of Arts | BA | B.A."] : /\bbusiness\b/.test(n) || bare === "bba" ? ["Bachelor of Business Administration | BBA | B.B.A."] : []), "Bachelor's Degree | Bachelors Degree | Bachelor Degree | Bachelor's | Bachelors | Bachelor");
+    if (/^certificat|\bcertificate\b/.test(n)) return S("Certificate | Trade Certification | Certification | Vocational | Vocational Certificate | Trade School");
     if (/^high school|^(ged|hs diploma)\b|secondary school/.test(n)) return S("High School | High School Diploma | High School Diploma or GED | High School or Equivalent | GED");
     return d;
   }
@@ -147,12 +148,12 @@
   function savedAnswer(L, type, a, options = null) {
     if (!["dropdown", "radio", "checkgroup"].includes(type)) return null;
     if (/^(what is |whats |select |please select |please indicate )?(your )?(current )?(u s |us )?(citizenship employment eligibility|citizenship|citizenship (and|or) immigration|immigration|citizenship (and|or) residency)( status)?$/.test(L))
-      return a.citizenshipStatus ? { value: { choose: (t) => chooseCitizenship(t, a.citizenshipStatus), text: "", what: "citizenship status" } } : { missing: "citizenship status" };
+      return a.citizenshipStatus ? { value: { choose: (t) => chooseCitizenship(t, a.citizenshipStatus) || AAF.scope?.chooseCountry(t, a.nationality), text: "", what: "citizenship status" } } : { missing: "citizenship status" };
     const lives = type === "checkgroup" ? null : livesThere(L, a);
     if (lives !== null) return { value: { choose: (t) => (t || []).find((x) => norm(x) === (lives ? "yes" : "no")) || null, text: "", what: "where you live" } };
     if (/\bclearances?\b/.test(L) && !/\b(eligib\w*|obtain|willing|able|sponsor\w*|past|previous\w*)\b|^if\b|^(do|have|are|did) you\b/.test(L) && L.split(" ").length <= 12)
       return a.clearanceLevel ? { value: { choose: (t) => chooseClearance(t, a.clearanceLevel), text: "", what: "clearance level" }, orElse: true } : { missing: "security clearance", orElse: true };
-    if (/\bessential (job )?(functions?|duties)\b/.test(L) && /\b(can|able|perform|capable)\b/.test(L) && !/\b(reasons?|unable|cannot|cant|prevents?|limits?|describe|explain|if|interfer\w*|hinder\w*|impair\w*|affect\w*|restrict\w*|anything|difficult\w*|concerns?)\b/.test(L)) { // never the question turned around: \"anything that will interfere with ...\"
+    if (!/\b(vehicles?|driv\w+)\b/.test(L) && (/\bessential (job )?(functions?|duties)\b|\bwith or without (a |any )?(reasonable )?accommodations?\b.*\b(responsibilit\w+|duties|functions?|requirements)\b/.test(L)) && /\b(can|able|perform|capable)\b/.test(L) && !/\b(reasons?|unable|cannot|cant|prevents?|limits?|describe|explain|if|interfer\w*|hinder\w*|impair\w*|affect\w*|restrict\w*|anything|difficult\w*|concerns?)\b/.test(L)) { // never the question turned around: \"anything that will interfere with ...\"
       if (!a.essentialFunctions) return { missing: "essential job functions" };
       const rx = a.essentialFunctions === "Yes" ? /^yes$/ : /^no$/;
       return { value: { choose: (t) => (t || []).find((x) => rx.test(norm(x))) || ((h) => (h.length === 1 ? h[0] : null))((t || []).filter((x) => norm(x).startsWith(a.essentialFunctions.toLowerCase() + " "))), text: "", what: "essential functions" } };
@@ -177,5 +178,5 @@
     return null;
   }
 
-  Object.assign(AAF, { pickSchool, schoolSearches, degreeSteps, majorOf, majorFallbacks, chooseCitizenship, chooseClearance, shiftsIn, savedAnswer, WHICH_SCHOOL, namesOtherPlaces, highestCompleted, chooseLevel });
+  Object.assign(AAF, { pickSchool, schoolSearches, degreeSteps, majorOf, majorFallbacks, chooseCitizenship, chooseClearance, shiftsIn, savedAnswer, WHICH_SCHOOL, namesOtherPlaces, highestCompleted, chooseLevel, levelOf });
 })();

@@ -26,7 +26,7 @@ test("searches the part before the campus first", () => {
 test("degrees and majors in the words lists use, at the same level", () => {
   for (const [d, want] of [["BBA", "Bachelor's Degree"], ["B.S.", "Bachelor's Degree"], ["Bachelor of Business Administration", "Bachelor's Degree"], ["MS", "Master's Degree"], ["M.B.A.", "Master of Business Administration (M.B.A.)"], ["Associate of Arts", "Associate's Degree"], ["BS in Mechanical Engineering", "Bachelor's Degree"], ["B.A., Political Science", "Bachelor of Arts"], ["M.S. in Finance", "Master of Science"], ["PhD", "Doctor of Philosophy (Ph.D.)"]])
     assert.ok(A.degreeSteps(d).split(/\n| \| /).includes(want), d);
-  assert.ok(!/Master/.test(A.degreeSteps("BS"))); assert.equal(A.degreeSteps("Certificate in Welding"), "Certificate in Welding"); assert.equal(A.degreeSteps(""), "");
+  assert.ok(!/Master/.test(A.degreeSteps("BS"))); assert.match(A.degreeSteps("Certificate in Welding"), /^Certificate in Welding\nCertificate \| Trade/); assert.equal(A.degreeSteps(""), "");
   assert.deepEqual([A.majorOf("Bachelor of Business Administration in Marketing", ""), A.majorOf("BBA", ""), A.majorOf("BS", "Math"), A.majorOf("Bachelor of Science", ""), A.majorOf("BS, Finance", "")], ["Marketing", "Business Administration", "Math", "", "Finance"]);
   assert.equal(A.majorFallbacks("Finance and Marketing"), "Finance and Marketing | Finance | Marketing");
 });

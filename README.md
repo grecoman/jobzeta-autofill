@@ -28,7 +28,7 @@ hour), and Jobzeta comes back to the front.
 SmartRecruiters, Teamtailor, Pinpoint, Dayforce and ADP. These have had little or no testing on real forms past sign-up, so
 expect more left to do, and please report what goes wrong.
 
-Some employers keep a SuccessFactors, Eightfold or Recruitee form on their own address (careers.example.com). When you
+Some employers keep a SuccessFactors, Eightfold, Recruitee or Pinpoint form on their own address (careers.example.com). When you
 apply to one from Jobzeta, Chrome asks whether Autofill may work on that one site. It runs there only in tabs opened from
 Jobzeta, and you can take the permission back in Chrome's extension settings.
 

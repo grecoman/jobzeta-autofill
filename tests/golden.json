@@ -1155,6 +1155,20 @@
   "FIELD About you = \"\" mark=needs",
   "FIELD Professional summary = \"\" mark=needs"
  ],
+ "greenhouse-wide-test": [
+  "FIELD Are you willing to relocate for this position? = \"\" mark=needs",
+  "FIELD Would you be able to relocate without relocation assistance  = \"\" mark=needs",
+  "FIELD What is your work authorization in the United States? Do you = \"Permanent resident (green card). No sponsorship needed.\" mark=review",
+  "FIELD Which country and city do you currently reside? = \"Springfield, New York, United States\" mark=review",
+  "FIELD College or University = \"\" mark=-",
+  "FIELD Overall years of work experience = \"26\" mark=review",
+  "FIELD Are you able to safely operate a commercial motor vehicle wh = \"\" mark=needs",
+  "FIELD Have you at any time signed a non-compete, confidential info = \"\" mark=needs",
+  "FIELD Are you bound by a non-compete agreement? = \"No\" mark=review",
+  "FIELD Can you perform the essential functions of this job with or  = \"Yes\" mark=review",
+  "FIELD Are you at least 18 years old? = \"Yes\" mark=review",
+  "FIELD Do you now or in the future require sponsorship to work in t = \"No\" mark=review"
+ ],
  "icims-blocks": [
   "FIELD PersonProfileFields.FirstName = \"Test\" mark=-",
   "FIELD PersonProfileFields.LastName = \"Applicant\" mark=-",

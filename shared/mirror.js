@@ -118,14 +118,15 @@
       const mark = f.c.dataset.wdaf, label = String(f.label || "").replace(/\s*[*✱]\s*$/, "").trim();
       if (mark === "trap" || LEAVE.test(`${label} ${f.desc || ""}`) || /^hp_|honeypot/i.test(`${f.ctrl?.name || ""} ${f.ctrl?.id || ""}`) || !visible(f.c) || A.isDisabled?.(f)) continue;
       if (f.type === "file") { if (f.required && !A.isFilled(f) && !/resume|\bcv\b|cover/i.test(label) && ![...(AAF.run?.missing?.values() || [])].some((m) => m.box === f.c || m.box?.contains(f.c) || f.c.contains(m.box))) { const what = /^file.?input$/i.test(label) ? "" : label; there.push(what ? `Add a file: ${what}` : "Add a file"); } continue; }
-      const values = SHOWN.has(f.type) ? valuesOf(A, f) : [];
+      // Chosen by the employer's page, not by anyone: shown unanswered until they answer it.
+      const preset = (f.c.dataset.wdafPreset && mark === "needs") || AAF.presetCountry?.(f), values = SHOWN.has(f.type) && !preset ? valuesOf(A, f) : [];
       const blank = !values.length;
       if (AAF.isSensitive(f) || !SHOWN.has(f.type)) { if (f.required && !A.isFilled(f)) there.push(label || "A question"); continue; }
       if (!label && !blank) continue;
       const native = ["date", "month", "number", "email", "tel", "url"].includes(f.ctrl?.type) ? f.ctrl.type : "";
       const error = complaint(f);
       const row = { key: f.mkey, label: (label || f.ctrl?.getAttribute?.("aria-label") || text(f.c).slice(0, 160) || before(f) || (native === "date" ? "Date" : "Question")).slice(0, 1200), type: f.type, required: !!f.required, values: values.map((v) => v.slice(0, 5000)),
-        state: error || (blank && (f.required || mark === "needs" || mark === "honesty")) ? "needs" : blank ? "optional" : mark === "review" ? "check" : "done" };
+        state: error || (blank && (f.required || preset || mark === "needs" || mark === "honesty")) ? "needs" : blank ? "optional" : mark === "review" ? "check" : "done" };
       const help = tagBox(f) ? "Put a comma between them." : helpFor(f, label);
       if (help) row.help = help;
       if (error) row.error = error.slice(0, 200);
