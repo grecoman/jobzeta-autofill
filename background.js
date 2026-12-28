@@ -106,13 +106,21 @@ async function formStuck(tabId, state, title, message, more = {}) {
   await listMoveOn(tabId);
 }
 const formClosed = (tabId) => formStuck(tabId, "unsupported", ": this posting looks closed", "Their site no longer shows its application form.", { closed: true });
+// No page of a system Autofill knows. Greenhouse sends a closed posting to the employer's own job list.
+const notOurs = (tabId, r) => (r.page.startsWith("greenhouse/") ? formClosed(tabId) : formStuck(tabId, "unsupported", ": this one is yours to fill in", "Autofill can't fill this site yet. Your resume and answers are on Jobzeta."));
+// Known a few seconds after the page has loaded, rather than when the time is up.
+chrome.tabs.onUpdated.addListener((tabId, { status }) => {
+  if (status === "complete") setTimeout(async () => {
+    const r = await tabRecord(tabId);
+    if (!r?.start || r.seen || Date.now() - r.at < 6000 || (await chrome.tabs.get(tabId).catch(() => null))?.status !== "complete") return;
+    if (await chrome.alarms.clear(`form:${tabId}`)) await notOurs(tabId, r);
+  }, 6000);
+});
 chrome.alarms.onAlarm.addListener(async ({ name }) => {
   const tabId = +name.match(/^form:(\d+)$/)?.[1];
   const r = tabId && (await tabRecord(tabId));
   if (!r) return;
-  // Greenhouse sends a closed posting to the employer's own job list, where there's no form of theirs.
-  if (r.start && !r.seen && r.page.startsWith("greenhouse/")) return formClosed(tabId);
-  if (r.start && !r.seen) return formStuck(tabId, "unsupported", ": this one is yours to fill in", "Autofill can't fill this site yet. Your resume and answers are on Jobzeta.");
+  if (r.start && !r.seen) return notOurs(tabId, r);
   // A posting whose form is behind its own Apply button or a sign-in: the fill still starts once it opens.
   if (r.start) return formStuck(tabId, "needs_you", " needs you to open the form", "Press Apply or sign in on their page. Autofill starts when the form opens.");
   if (r.auto) return formStuck(tabId, "unsupported", ": have a look at this form", "Filling it is taking longer than usual.");
@@ -178,6 +186,12 @@ const HANDLERS = {
     await formStuck(s.tab.id, "unsupported", " isn't filled in yet", String(msg.error), { error: String(msg.error) });
     for (const j of rest) await tellSite(j.jobId, "unsupported", { error: String(msg.error) });
   })(),
+  // Autofill pressed the posting's own Apply: only from that posting does what follows belong to it.
+  LED: (msg, s) => void withTabs((t) => { const r = t[s.tab.id]; if (r?.start && (r.led || r.page === JZ_HOSTS.jobKey(s.tab.url))) r.led = true; }),
+  FORM_SIGNIN: (msg, s) => void (async () => {
+    const r = await tabRecord(s.tab.id);
+    if (r?.start && (await chrome.alarms.clear(`form:${s.tab.id}`))) await formStuck(s.tab.id, "needs_you", " needs you first", "Sign in, or do the check on their page. Autofill starts when the form opens.");
+  })(),
   FORM_CLOSED: (msg, s) => void (async () => {
     chrome.alarms.clear(`form:${s.tab.id}`);
     await withTabs((t) => { if (t[s.tab.id]) t[s.tab.id].start = false; });
@@ -195,13 +209,13 @@ const HANDLERS = {
     // The job this tab was opened for: on its own page, or (a careers page that leads to the form elsewhere) for the fill
     // that opening started. Never on another posting of the same site: that would attach the wrong tailored resume.
     const site = (k) => k.split("/")[0];
-    const jobId = r?.jobId && (r.page === page || (r.auto && site(r.page) !== site(page))) ? r.jobId : undefined;
+    const jobId = r?.jobId && (r.page === page || (r.auto && (r.led || site(r.page) !== site(page)))) ? r.jobId : undefined;
     const res = await JOBZETA.sync([s.tab.url, s.url], jobId, stop.signal);
     if (syncing.get(s.tab.id) === stop) syncing.delete(s.tab.id);
     if (stop.signal.aborted) return { code: "stopped", error: "Stopped." };
     await withTabs((t) => {
       // The role it was opened for stays (the same posting can be listed twice); any other posting starts afresh.
-      if (res.job) t[s.tab.id] = { ...(jobId && t[s.tab.id]), jobId: jobId ?? res.job.id, company: res.job.company, page, at: Date.now() };
+      if (res.job) t[s.tab.id] = { ...(jobId && t[s.tab.id]), jobId: jobId ?? res.job.id, company: res.job.company, page, led: false, at: Date.now() };
       else if (res.ok && !jobId) delete t[s.tab.id];
     });
     return res;

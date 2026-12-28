@@ -30,6 +30,9 @@
     const s = find(u);
     if (s) return `${u.hostname}/${s.id}`;
     if (/(^|\.)jobvite\.com$/.test(u.hostname) && u.searchParams.get("j")) return `jobs.jobvite.com/${u.searchParams.get("j").toLowerCase()}`;
+    // Oracle and Eightfold move the same job between addresses (/sites/Acme/ -> /sites/AcmeInc/, ?pid=).
+    const moved = /\.oraclecloud\.com$/.test(u.hostname) ? u.pathname.match(/\/job\/(\w+)/i)?.[1] : /\.eightfold\.ai$/.test(u.hostname) ? u.pathname.match(/\/job\/(\d+)/)?.[1] || u.searchParams.get("pid") : "";
+    if (moved) return `${u.hostname}/${moved.toLowerCase()}`;
     const icims = /\.icims\.com$/.test(u.hostname) && u.pathname.match(/\/jobs\/(\d+)/)?.[1];
     if (icims) return `${u.hostname}/${icims}`;
     return u.hostname + u.pathname.replace(/\/(apply|application|confirmation|thanks|thank-you)(\/.*)?$/i, "").replace(/\/+$/, "").toLowerCase();

@@ -789,6 +789,26 @@
   "FIELD I certify that I am not currently an employee of t = \"\" mark=needs",
   "FIELD If yes, which branch did you serve in? = \"\" mark=-"
  ],
+ "greenhouse-harder-forms": [
+  "FIELD Are you currently employed at your most recent place of empl = \"Yes\" mark=review",
+  "FIELD In which time zone is your place of residence located? = \"\" mark=needs",
+  "FIELD Please indicate the currency of your desired annual salary. = \"USD\" mark=review",
+  "FIELD Please share your salary expectations in KRW = \"\" mark=needs",
+  "FIELD What is your desired annual salary? = \"60000\" mark=review",
+  "FIELD What is your current location and are you open to working on = \"\" mark=needs",
+  "FIELD What is your notice period or expected availability to start = \"Under 30 days\" mark=review",
+  "FIELD What country do you currently live in? = \"United States of America\" mark=review",
+  "FIELD Country of citizenship = \"United States of America\" mark=review",
+  "FIELD Is your primary residence located within the United States? = \"Yes\" mark=review",
+  "FIELD College/University = \"Lakeview University\" mark=review",
+  "FIELD Zipcode = \"10001\" mark=-",
+  "FIELD How did you hear about us? (LinkedIn, referral, etc.) = \"Job board\" mark=review",
+  "FIELD How did you hear about us? If you were referred, who referre = \"\" mark=-",
+  "FIELD Nom complet = \"Test Applicant\" mark=-",
+  "FIELD Vorname = \"Test\" mark=-",
+  "FIELD Téléphone = \"6465550100\" mark=-",
+  "FIELD Are you currently legally authorized to work in Canada? = \"\" mark=needs"
+ ],
  "greenhouse-learn-reuse": [
   "FIELD First Name = \"Test\" mark=-",
   "FIELD Have you ever been subject to disciplinary action at work? = \"\" mark=needs",

@@ -41,11 +41,13 @@
 
   // ----------------------------------------------------------- custom questions we know, and the ones we don't
   const QA = '[data-ui^="QA_"]';
+  // A menu: a box that can't be typed in, whose choices open in a listbox it names.
+  const SELECT = '[data-ui^="QA_"][data-input-type="select"]';
   const TEXTLIKE = ["text", "email", "url", "tel", "number", ""];
   // Anything else (select, checkbox, date, file, combobox, ...) is not guessed at.
   function knownQA(el) {
     if (el.tagName === "INPUT") return TEXTLIKE.includes((el.getAttribute("type") || "").toLowerCase());
-    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "TEXTAREA" || el.matches(SELECT)) return true;
     if (el.matches('fieldset[role="radiogroup"], [role="radiogroup"]')) {
       const inputs = [...el.querySelectorAll("input, select, textarea, [role='combobox']")];
       return inputs.length > 0 && inputs.every((i) => i.type === "radio") && !!el.querySelector('[role="radio"]');
@@ -55,7 +57,8 @@
   const unknownQA = (root = formRoot()) => [...(root?.querySelectorAll(QA) || [])].filter((el) => !el.parentElement?.closest(QA) && !knownQA(el));
   // Controls inside an unknown widget never become fields (shared/form.js ignoreSel).
   const UNKNOWN_CTRL = [
-    `${QA}:not(input):not(textarea):not([role="radiogroup"]) :is(input, select, textarea)`,
+    `${QA}:not(input):not(textarea):not([role="radiogroup"]):not([data-input-type="select"]) :is(input, select, textarea)`,
+    `${SELECT} input:not([role="combobox"])`,
     `select${QA}`,
     `input${QA}:is([type="checkbox"], [type="radio"], [type="date"], [type="file"], [type="datetime-local"], [type="month"], [type="time"], [role="combobox"])`,
     `${QA}[role="radiogroup"] :is(select, textarea, input:not([type="radio"]))`,
@@ -510,8 +513,33 @@
     return { role: h ? text(h) : "" };
   };
 
+  const listOf = (f) => document.getElementById(f.ctrl.getAttribute("aria-controls") || f.ctrl.getAttribute("aria-owns") || "");
+  const rowsOf = (f) => [...(listOf(f)?.querySelectorAll('[role="option"]') || [])].filter(visible).map((el) => ({ el, text: text(el) })).filter((o) => o.text);
+  const menuOf = (f) => (rowsOf(f).length ? listOf(f) : null);
+  const customSelect = {
+    match: (el) => el.matches(`${SELECT} input[role="combobox"]`),
+    controls: () => [],
+    searchable: (f) => !f.ctrl.readOnly,
+    menu: menuOf,
+    options: rowsOf,
+    async open(f) {
+      if (menuOf(f)) return menuOf(f);
+      f.ctrl.focus();
+      click(f.ctrl);
+      if (!(await waitFor(() => menuOf(f), 1000))) { key(f.ctrl, "ArrowDown"); await waitFor(() => menuOf(f), 1000); }
+      return menuOf(f);
+    },
+    async search() {},
+    value: (f) => (f.ctrl.value || "").trim(),
+    async close(f) {
+      if (!f || !menuOf(f)) return;
+      key(f.ctrl, "Escape");
+      await waitFor(() => !menuOf(f), 500);
+    },
+  };
   const A = AAF.makeFormAdapter({
     name: "workable",
+    customSelect,
     detect: () => location.hostname === "apply.workable.com",
     formSel: FORM,
     formRoot,

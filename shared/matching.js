@@ -69,6 +69,9 @@
     return (inter / Math.max(a.size, b.size)) * 60;
   }
 
+  // "I am a protected veteran, but I choose not to self-identify ..." declines the detail and still claims the status.
+  const CLAIMS = /^(yes\b|i am an? |i have an? |i identify as )/;
+
   function bestOption(options, wanted, minScore = 35) {
     const wants = expandWants(wanted);
     let best = null;
@@ -77,6 +80,7 @@
       const t = norm(o.text);
       if (!t) continue;
       for (const w of wants) {
+        if (DECLINE.includes(w) && CLAIMS.test(t)) continue;
         const s = scoreOpt(t, w);
         if (s > bestScore) {
           best = o;

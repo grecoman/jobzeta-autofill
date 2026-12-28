@@ -62,6 +62,12 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://*.eightfold.ai/*"],
+      "js": ["shared/opens-here.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
       "matches": [
         "https://jobzeta.com/*"
       ],

@@ -8,7 +8,7 @@
   const text = (el) => (el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
   const STATES = Object.fromEntries("AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|DC District of Columbia|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming".split("|").map((s) => [s.slice(0, 2), s.slice(3)]));
   const FIELDS = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=search]), select, textarea";
-  const PLACEHOLDER = /^(please )?(select|choose|search|type)\b.{0,30}$|^[-–. ]*$/i;
+  const PLACEHOLDER = /^(please )?(select|choose|search|type)\b.{0,30}$|^((veuillez )?(s[ée]lectionner|choisir)|bitte (aus)?w[äa]hlen|ausw[äa]hlen|selecci[oó]n(ar|e)|elegir|selecteer|kies|selezion(a|are)|selecion(e|ar))(?![\p{L}]).{0,30}$|^[-–. ]*$/iu;
   // Never fields of ours: passwords (accounts are the applicant's to create), honeypots, cookie banners, captchas.
   const IGNORE = ['input[type="password"]', '[name^="hp_"]', '[id^="hp_"]', '[name*="honeypot" i]', '[id*="honeypot" i]', '[aria-label*="leave this field blank" i]', '[id^="ot-"]', "#onetrust-consent-sdk *", '[id*="recaptcha"]', '[name*="captcha"]', '[name="cf-turnstile-response"]'].join(", ");
   const OPTIONS = '[role="option"], .oj-listbox-result-label, .sapMSelectList li, .sapMComboBoxList li, .pl-select__option, .fab-MenuOption, .fab-Select__option, .ant-select-item-option, .rw-list-option';
@@ -61,8 +61,8 @@
       return all.length >= 2 && all.some((el) => (el.type === "file" || /e-?mail/i.test(says(el))) && shown(el));
     }
 
-    // JazzHR names every checkbox of a question on its own: the question's wrapper holds them together.
-    const checkboxGroup = (el) => { const w = site.name === "jazzhr" && el.closest(".resumator-field-wrapper, .form-group"); return w && w.querySelectorAll('input[type="checkbox"]').length > 1 && w.querySelector(".resumator-label, .control-label") ? w : null; };
+    // JazzHR (and Breezy) names every checkbox of a question on its own: the question's wrapper holds them together.
+    const checkboxGroup = (el) => { const b = site.name === "breezy" && el.closest("li.question"); if (b) return b.querySelectorAll('input[type="checkbox"]').length > 1 ? b : null; const w = site.name === "jazzhr" && el.closest(".resumator-field-wrapper, .form-group"); return w && w.querySelectorAll('input[type="checkbox"]').length > 1 && w.querySelector(".resumator-label, .control-label") ? w : null; };
 
     // A phone's own country picker: an unlabelled dropdown right beside the phone box (Dayforce).
     const isDialPicker = (el) => {
@@ -76,6 +76,9 @@
     // Autograph's label, only where the page doesn't name the control itself (label[for], aria-labelledby, a wrapping
     // label): the shared reader handles those, and a radio's own label is its option, not the question.
     function fieldInfo(ctrl) {
+      // Breezy's own questions: the heading above the box. Its "*" is on every one, hidden where the question is optional.
+      const asks = site.name === "breezy" && ctrl.closest("li.question");
+      if (asks) { const q = text(asks.querySelector("h3 > span:not(.required)")); if (q) return { label: q }; }
       if (ctrl.type === "radio") {
         // A radio group that carries no name of its own: the question is the text just before it (Paylocity).
         const group = ctrl.closest('[role="radiogroup"]');
@@ -203,9 +206,11 @@
 
     // A date box that turns into a real date input while focused (Paylocity) refuses "02/01/2027" and clears itself.
     async function setDate(f, v) {
-      const m = String(v?.value ?? v).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const iso = String(v?.value ?? v).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const m = iso ? [iso[0], iso[2], iso[3], iso[1]] : String(v?.value ?? v).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       if (!m) return null;
-      const [mm, dd] = /^dd/i.test(f.ctrl.placeholder) ? [m[2], m[1]] : [m[1], m[2]];
+      const [mm, dd] = !iso && /^dd/i.test(f.ctrl.placeholder) ? [m[2], m[1]] : [m[1], m[2]];
+      if (/^yyyy/i.test(f.ctrl.placeholder)) m[0] = `${m[3]}-${mm}-${dd}`;
       f.ctrl.focus();
       f.ctrl.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
       if (!(await waitFor(() => f.ctrl.type === "date", 400))) {
@@ -252,9 +257,9 @@
       jobMeta: () => ({ role: text(document.querySelector("h1")) }),
     });
     const { setField, currentValue } = adapter;
-    const isDate = (f) => f.type === "text" && /^(mm\/dd|dd\/mm)\/yyyy$/i.test(f.ctrl?.placeholder || "");
+    const isDate = (f) => f.type === "text" && /^((mm\/dd|dd\/mm)\/yyyy|yyyy-mm-dd)$/i.test(f.ctrl?.placeholder || "");
     adapter.setField = async (f, v) => (isDate(f) ? (await setDate(f, v)) ?? setField(f, v) : setField(f, v));
-    adapter.currentValue = (f) => { const v = currentValue(f); const m = isDate(f) && String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? (/^dd/i.test(f.ctrl.placeholder) ? `${m[3]}/${m[2]}/${m[1]}` : `${m[2]}/${m[3]}/${m[1]}`) : v; };
+    adapter.currentValue = (f) => { const v = currentValue(f); const m = isDate(f) && !/^yyyy/i.test(f.ctrl.placeholder) && String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? (/^dd/i.test(f.ctrl.placeholder) ? `${m[3]}/${m[2]}/${m[1]}` : `${m[2]}/${m[3]}/${m[1]}`) : v; };
     return adapter;
   }
 

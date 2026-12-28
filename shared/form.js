@@ -508,7 +508,7 @@
         }
       }
       // Required markers: "*" (Greenhouse), "✱" (Lever).
-      const label = rawLabel.replace(/[*✱]/g, "").replace(/\s+/g, " ").trim();
+      const label = AAF.inEnglish(rawLabel.replace(/[*✱]/g, "").replace(/\s+/g, " ").trim());
       const id = (isToggleBtn(ctrl0) ? "" : ctrl0.id || ctrl0.name) || "";
       const required =
         /[*✱]|\(\s*required\s*\)/i.test(rawLabel) ||
@@ -1796,7 +1796,7 @@
         case "text":
         case "textarea":
         case "date":
-          return (f.ctrl.value || "").trim();
+          return dialOnly(f) ? "" : (f.ctrl.value || "").trim();
         case "dropdown":
           if (f.kind === "native") return isFilled(f) ? (f.ctrl.selectedOptions[0]?.text || "").trim() : "";
           return reactValue(f);
@@ -1820,12 +1820,14 @@
     setAutocompleteSteps = AAF.focused("autocomplete", setAutocompleteSteps);
 
     // ------------------------------------------------------------ setField
+    // A phone box that opens with its country's code ("+33") holds no number yet.
+    const dialOnly = (f) => f.ctrl?.type === "tel" && /^\+\d{0,3}\s*$/.test(f.ctrl.value || "");
     function isFilled(f) {
       switch (f.type) {
         case "text":
         case "textarea":
         case "date":
-          return !!f.ctrl.value.trim();
+          return !!f.ctrl.value.trim() && !dialOnly(f);
         case "dropdown":
           if (f.kind === "native") return (f.ctrl.selectedIndex > 0 && !NO_ANSWER.test(f.ctrl.selectedOptions[0]?.text || "")) || (!!f.ctrl.value && !!selectOptions(f.ctrl).find((o) => o.value === f.ctrl.value));
           return !!reactValue(f);

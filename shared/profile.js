@@ -194,7 +194,7 @@
   const SANCTIONED = /^(iran|cuba|north korea|dprk|syria|crimea|sudan|venezuela|belarus|russia|donetsk|luhansk)$/;
   const US_NAME = /^(u s a|u s|usa|the us|united states of america|united states)$/;
   // Longest names first, so "united states of america" wins over "united states" and "north korea" over "korea".
-  const COUNTRIES = ["iran", "cuba", "north korea", "dprk", "syria", "crimea", "sudan", "venezuela", "belarus", "russia", "donetsk", "luhansk", "china", "india", "canada", "mexico",
+  const COUNTRIES = ["uk", "korea", "czech republic", "czechia", "romania", "hungary", "greece", "iran", "cuba", "north korea", "dprk", "syria", "crimea", "sudan", "venezuela", "belarus", "russia", "donetsk", "luhansk", "china", "india", "canada", "mexico",
     "united kingdom", "england", "ireland", "france", "germany", "italy", "spain", "portugal", "netherlands", "belgium", "switzerland", "austria", "sweden", "norway",
     "denmark", "finland", "poland", "ukraine", "turkey", "israel", "egypt", "saudi arabia", "united arab emirates", "qatar", "pakistan", "bangladesh", "sri lanka",
     "nepal", "japan", "south korea", "taiwan", "hong kong", "singapore", "malaysia", "indonesia", "philippines", "vietnam", "thailand", "australia", "new zealand",
@@ -203,13 +203,23 @@
   const COUNTRY_RX = new RegExp(`\\b(${COUNTRIES.join("|")})\\b`, "g");
   const WORK_RIGHT = /authori[sz]ed to work|legally (authorized|eligible|permitted)|eligible to work|right to work|work authori[sz]ation|sponsor/;
   const JOB_COUNTRY = /\b(this|the|that) country\b/;
+  // A job's place that is plainly another country: "Seoul, South Korea", never "Lebanon, PA" or "New Mexico".
+  const ABROAD = /\b(europe|emea|eu|european union|latam|latin america|apac|asia|africa|middle east|dach|nordics)\b|^(london|toronto|vancouver|montreal|berlin|munich|paris|dublin|amsterdam|madrid|barcelona|lisbon|warsaw|krakow|zurich|stockholm|bangalore|bengaluru|hyderabad|mumbai|delhi|new delhi|sydney|melbourne|tel aviv|tokyo|seoul|sao paulo)$/;
+  function jobAbroad(at) {
+    const parts = String(at || "").split(/[,;|/()\u2013\u2014-]/).map(norm).filter(Boolean);
+    const last = parts[parts.length - 1] || "";
+    if (!parts.length || parts.some((x) => US_NAME.test(x)) || STATE_ABBR[last] || Object.values(STATE_ABBR).some((x) => norm(x) === last)) return "";
+    return parts.filter((x) => ABROAD.test(x) || (x.match(COUNTRY_RX) || [])[0] === x).join(", ");
+  }
   // The country a US applicant's work-authorization answers don't cover, or "": named in the question, or the job's own
   // when the question says "this country".
   function foreignWork(L, p, jobAt) {
     if (!WORK_RIGHT.test(L)) return "";
     if (p.country && !US_NAME.test(norm(p.country).replace(/^the /, "")) && !/^united states/.test(norm(p.country))) return "";
     const named = (L.match(/\b(?:work|employment|employed|sponsorship|sponsor|visa)\b(?: \w+){0,4}? (?:in|within|for) (.*)$/) || [])[1] || "";
+    const all = [...new Set(L.replace(/\bnew mexico\b/g, " ").match(COUNTRY_RX) || [])];
     const at = named.match(COUNTRY_RX) ? named : JOB_COUNTRY.test(L) ? norm(jobAt || "") : "";
+    if (!all.length && jobAbroad(jobAt)) return jobAbroad(jobAt);
     const list = [...new Set(at.match(COUNTRY_RX) || [])];
     return list.length && !list.some((c) => US_NAME.test(c)) && !/\b(usa|united states)\b/.test(at) ? list.join(", ") : "";
   }
@@ -788,7 +798,7 @@
     }
     if (/\b(current|currently|previous|prior|last|past|history|present|ending|starting salary|bonus|commission|equity|make|earn(ing|ed)?)\b/.test(L)) return undefined;
     const asksPeriod = ["radio", "dropdown"].includes(f.type) && /\b(annual(ly)?|yearly|salary|salaried)\b/.test(L) && /\bor\b|\b(type|period|basis)\b/.test(L);
-    if (/[€£¥₹]|\b(eur|euros?|gbp|pounds?|cad|aud|inr|pln|chf|sek|nok|dkk|brl|mxn|sgd|gross|net)\b/i.test(raw) || (!asksPeriod && /\b(hour|hourly|per hour|monthly|month|daily|day rate|weekly|bi ?weekly)\b/.test(L))) return undefined;
+    if (/[€£¥₹₩₪₺₱฿₫₦]|\b(eur|euros?|gbp|pounds?|cad|aud|inr|pln|chf|sek|nok|dkk|brl|mxn|sgd|gross|net|krw|korean won|jpy|yen|cny|rmb|yuan|hkd|twd|aed|dirhams?|sar|riyals?|ils|shekels?|lira|thb|baht|idr|rupiah|php|pesos?|myr|ringgit|vnd|ars|clp|cop|pen|zar|rand|ngn|naira|kes|nzd|czk|huf|ron|pkr|bdt|rupees|lpa|lakhs?|francs?|kron(a|or|er)|superannuation)\b/i.test(raw) || (!asksPeriod && /\b(hour|hourly|per hour|monthly|month|daily|day rate|weekly|bi ?weekly)\b/.test(L))) return undefined;
     if (["radio", "dropdown"].includes(f.type)) return /\b(type|period|frequency|basis|per|unit|interval|annually|yearly)\b/.test(L) ? { steps: [["Annual", "Annually", "Yearly", "Per Year", "Year", "Salary", "Salaried"]], what: "pay period" } : undefined;
     if (!["text", "textarea"].includes(f.type)) return undefined;
     if (/\b(max|maximum|up to|high|highest|upper)\b/.test(L)) return pay.max ? String(pay.max) : undefined;
@@ -1711,6 +1721,11 @@
       if (f.type === "text") return FIX(String(seen.length));
       return FIX({ choose: countChoice(seen.length), text: String(seen.length), what: "employer count" });
     }
+    // "Are you currently employed at your most recent place of employment?": no company is named, so not the rule below.
+    if (["radio", "dropdown", "text"].includes(f.type) && /^are you (currently |still |presently |now )?(employed|working) (at|by|with|for) (your |the )?(most recent|current|last|latest|present) (place of employment|employer|job|company|position)\b/.test(L)) {
+      const jobs = historyJobs(p);
+      return jobs.length ? MEANT(jobs.some(jobIsCurrent), "currently employed", jobs.some(jobIsCurrent) ? "the applicant still works at their most recent job" : "the applicant's most recent job has ended") : NEEDS;
+    }
     const named = namedEmployerAnswer(f, p);
     if (named !== undefined) return named;
     if (GOV_PROJECTS.test(L) && !GOV_KINDS.some(([, , re]) => re.test(L))) {
@@ -1732,6 +1747,9 @@
         dbg(`notice period: ${np ? `"${np}" from your profile (blue)` : "not set in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
       if (!np) return NEEDS;
+      // A list of spans ("1-2 weeks", "Less than 1 month"): the one that holds it.
+      const span = ["dropdown", "radio"].includes(f.type) && startSpan(np), days = span && (span[0] + span[1]) / 2;
+      if (span) return FIX({ choose: (texts) => (texts || []).find((t) => norm(t) === norm(np)) || startChoice(texts, /^immediately/i.test(np) ? 0 : days, []), text: np, what: "notice period" });
       return FIX(f.type === "checkbox" ? undefined : np);
     }
     if (AAF.AVAILABILITY_Q?.test(L) && !restrictionAsk) {
@@ -1744,6 +1762,9 @@
       }
       return startAnswer(f, p, L);
     }
+    // Which currency, not how much.
+    if (a.pay?.currency && /^((what|which) (is the )?|(please )?(indicate|specify|select|choose|enter|state) (the |your )?)?((salary|pay|preferred|desired) )?currency\b/.test(L) && ["text", "dropdown", "radio"].includes(f.type))
+      return FIX(f.type === "text" ? a.pay.currency : a.pay.currency === "USD" ? { steps: [["USD"], ["US Dollar", "U.S. Dollar", "United States Dollar", "US Dollars", "Dollars", "$"]], what: "currency" } : { steps: [[a.pay.currency]], what: "currency" });
     // Not single checkboxes or notices ("I have read the pay transparency notice": the notice rule's). Never a veteran
     // / disability question (its legal text says "entitled to compensation").
     if (globalThis.AAF_QUESTION_RULES?.COMPENSATION_Q.test(L) && f.type !== "checkbox" && !/^(Veteran|Disability) status$/.test(eeoKindOf(norm(questionHead(f.label)))) && !(/\b(notice|transparency|policy|disclosure)\b/.test(L) && /\b(acknowledge|have read|i understand|i agree|i confirm|have reviewed)\b/.test(L))) {
@@ -2424,7 +2445,7 @@
     const HOME_LOC = /\b(location|place|area|address)\b.{0,25}\b(you |your )?(permanently |currently |presently |primarily |now )?(reside|residing|live|living|based|located|residence|home)\b|\bwhere do you (currently |permanently |presently )?(live|reside|living)\b|\b(city|town|location|place) of (your )?(permanent |current |primary |legal )?residence\b|\b(permanent|home|residential) (address |residence )?city\b|\b(permanent|residential) (address |residence )?location\b/;
     const HOME_CITY = /\b(city|town)\b.{0,25}\b(you |your )?(permanently |currently |presently |primarily |now )?(reside|residing|live|living|based|located|residence)\b/;
     const othersPlace = /\b(employer|company|organi[sz]ation|school|university|college|office|headquarters|hq|job|position|role|contact|reference|relative|parent|spouse|manager|recruiter|born|birth|previous|prior|former|last|work from|working from|be based|will you|would you)\b/.test(L);
-    const homeLoc = L.length <= 160 && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) && !/^i (am |currently |presently )/.test(L) && !othersPlace &&
+    const homeLoc = L.length <= 160 && !/\btime ?zones?\b|\b(utc|gmt)\b|\band (are|would|will|do|can|could) you\b/.test(L) && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) && !/^i (am |currently |presently )/.test(L) && !othersPlace &&
       (HOME_LOC.test(L) || (picker && (HOME_CITY.test(L) || (ctx.category === "residence" && /\b(location|based|located|city|town|where|home|hometown|reside|live)\b/.test(L))))) &&
       (picker || ["text", "textarea"].includes(f.type) && !/\b(city|town|state|province)\b/.test(L));
     if (homeLoc) {
@@ -2497,6 +2518,8 @@
       // Not a first-person statement ("I am currently based in the USA." with Yes / No: the residence rule).
       (L.length <= 90 && !/^(are|do|have|will|is|would|can|could) you\b/.test(L) && !/^i (am |currently |presently )/.test(L) &&
         /\bwhere (are|do) you (currently )?(based|located|live|living|reside)|\b(which|what) (city|location|metro|area)\b.*\b(based|located|live|living|reside)\b|\bcurrent (city|location)\b|\bcurrently based\b/.test(L));
+    // Two questions in one ("... and are you open to working on-site 3-5 days a week?"): the second half is theirs.
+    if (asksLocation && /\band (are|would|will|do|can|could) you\b/.test(L)) return NEEDS;
     if (asksLocation) return locationAnswer();
     // An "Address" box whose helper text asks for the city, region / state and country, not a street (Workable: "Include
     // your city, region, and country, so that employers can easily manage your application."; the box is a location
@@ -2526,8 +2549,12 @@
       const field = (p.education || []).find((x) => String(x.field || "").trim())?.field;
       if (field) return FIX(field);
     }
+    if (["text", "textarea"].includes(f.type) && /^(name of )?(your )?(college|university|school)( or| and)? (college|university|school)( name| attended)?$/.test(L)) {
+      const school = (p.education || []).find((x) => String(x.school || "").trim())?.school;
+      if (school) return FIX(school);
+    }
     // One field for the whole address, only when the form doesn't split it into line / city / zip.
-    if (/^(current |home |permanent |residential )?(mailing |street |home )?address$/.test(L) && ["text", "textarea"].includes(f.type) && !ctx.splitAddress)
+    if (/^(please (enter|provide) |what is )?(your )?((current|home|permanent|residential|full|complete|legal|mailing|street|postal|or) )*address$/.test(L) && ["text", "textarea"].includes(f.type) && !ctx.splitAddress)
       return fullAddress(p) || undefined;
     // iCIMS: "Address" / "Address 2" next to City / Zip fields.
     if (f.type === "text" && ctx.splitAddress && /^(street |home |mailing |current )?address( 1)?$|^address including (apartment|apt|unit|suite)\b/.test(L)) return /including/.test(L) ? [p.address1, p.address2].filter(Boolean).join(", ") : p.address1;
@@ -2544,7 +2571,8 @@
       }
       return ac.city;
     }
-    if (S(/postal|\bzip\b/)) return p.zip;
+    if (S(/postal|\bzip(code)?\b/)) return p.zip;
+    if (["radio", "dropdown", "text"].includes(f.type) && a.homeUS !== undefined && /^is your (current |primary |permanent |legal |main )*(residence|home|address)\b.{0,60}\b(in|within) the (united states( of america)?|u s|us|usa)$/.test(L)) return MEANT(a.homeUS, "lives in the United States", `the applicant's home address is ${a.homeUS ? "" : "not "}in the United States`);
     // "Do you currently reside in the United States?" / "... in New York?" (Stackline AV): Yes when the place is your
     // address country (any of its names), state or city; anything else is left for you. Only pure residence questions:
     // one that also mentions an office, in-office days or relocation (Garnet Health: "Are you currently based in or
@@ -2713,7 +2741,8 @@
       if (r.decision === "no") return MEANT(false, "residence", `the applicant does not live in ${show(r.parts)} (lives in ${homeName(p)})`);
       return NEEDS;
     }
-    if (/\bcountry (where|in which) you (currently )?(reside|live)\b|\bcountry of (current )?residence\b|\bcountry you (currently )?(live|reside) in\b|^current country( of residence)?$/.test(L)) {
+    if (/^(what is your )?(current )?country of citizenship$|^citizenship country$/.test(L)) return a.citizen === "Yes" && a.homeUS ? FIX(f.type === "text" ? p.country : countryAlts(p)) : NEEDS;
+    if (/^(from |in )?(what|which) country (do|are) you (currently |presently |now )?(live|reside|living|residing|based|located)( in)?$|\b(what|which) country (will|would|do) you (be )?(work|working)( from)?$|\bcountry (where|in which) you (currently )?(reside|live)\b|\bcountry of (current )?residence\b|\bcountry you (currently )?(live|reside) in\b|^current country( of residence)?$/.test(L)) {
       if (!namedLogged.has("fact|" + f.label)) {
         namedLogged.add("fact|" + f.label);
         dbg(`profile fact: ${f.label.slice(0, 60)} -> your country (blue)`);
@@ -2725,8 +2754,14 @@
     // Free-text "How / where did you hear about this role / us?" A referral follow-up in the same label ("If referred,
     // who referred you?", "the name of the employee") is left blank. Dropdowns / search boxes keep the rule below.
     if ((f.type === "text" || f.type === "textarea") && /\b(how|where) did you (first )?(hear|learn|find out|find|come across)\b|\bhow you (first )?(heard|learned|found out|found)\b|\bwhere did you find (this|the|our)\b|^(application |referral |candidate )?source$/.test(L)) {
-      if (/referr|who (referred|told)|name of (the |your )?(employee|person|referrer|recruiter)|employee name/.test(L)) return SKIP;
+      // Not the examples in it: "(LinkedIn, referral, etc.)".
+      if (/referr|who (referred|told)|name of (the |your )?(employee|person|referrer|recruiter)|employee name/.test(norm(String(f.label || "").replace(/\((?:e\.?g|ex|i\.?e|such as|for example)?[^)?]*\b(etc|linkedin|indeed|job board)\b[^)?]*\)/gi, " ")))) return SKIP;
       return FIX(p.hearText?.trim() || "LinkedIn");
+    }
+    // Right under a "how did you hear" answered Other (Dayforce).
+    if (["text", "textarea"].includes(f.type) && /^additional details$/.test(L)) {
+      const all = ctx.fieldValues?.() || [], above = all[all.findIndex((x) => x.c === f.c) - 1];
+      if (above && /\bhow did you (hear|learn|find)\b/.test(norm(above.label)) && /^other\b/.test(norm(above.v))) return FIX(p.hearText?.trim() || "LinkedIn");
     }
     if (L.length <= 90 && /^(please )?(specify|explain)\b|^(which|what) (one|site|website|job board|board|social (media|network)|source)\b|^(source|referral source) (details?|name)$|^(please )?(specify|enter|name) (the |your )?source\b|^other( source)?$|^if (you (selected|chose|picked|answered|responded) (with )?)?other\b.*\b(specify|explain|which|source)\b/.test(L)) {
       const hear = ctx.hearValue?.() || "";

@@ -18,7 +18,7 @@
     if (target === AAF.ATTEST) return "agreement";
     if (AAF.isSensitive(f)) return "private";
     if (R.ATTEST_Q.test(n) || /\b(consent|e ?signature|signature)\b/.test(n)) return "agreement";
-    if (AAF.isRelationshipQ(q) || /\brefer(s|red|ral|rals|rer|ring)?\b/.test(n)) return "who they know there";
+    if (AAF.isRelationshipQ(q) || /\brefer(s|red|ral|rals|rer|ring)?\b/.test(R.norm(String(f.label || "").replace(/\([^)?]*\b(etc|linkedin|indeed|job board)\b[^)?]*\)/gi, " ")))) return "who they know there";
     if (R.APPLIED_BEFORE.test(n)) return "applied before";
     if (R.eeoAsks(n, f.type)) return "demographic";
     if (PERSONAL.test(q)) return "personal";

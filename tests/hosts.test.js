@@ -12,6 +12,11 @@ test("the same posting on its other addresses, and never another one", () => {
   assert.equal(k(`https://jobs.lever.co/acme/${ID}`), k(`https://jobs.lever.co/acme/${ID}/thanks`)); assert.equal(k("https://acme.wd1.myworkdayjobs.com/x/job/Analyst_R1/apply/autofillWithResume"), k("https://acme.wd1.myworkdayjobs.com/x/job/Analyst_R1"));
   assert.notEqual(k("https://acme.wd1.myworkdayjobs.com/x/job/Analyst_R1"), k("https://acme.wd1.myworkdayjobs.com/x/job/Analyst_R2")); assert.notEqual(k("https://careers-acme.icims.com/jobs/1/x"), k("https://careers-acme.icims.com/jobs/2/x"));
 });
+test("a posting that moves between a site's own addresses", () => {
+  const k = H.jobKey, o = "https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/";
+  assert.equal(k(o + "AcmeRetail/job/12345"), k(o + "AcmeInc/job/12345/apply/email")); assert.notEqual(k(o + "AcmeInc/job/12345"), k(o + "AcmeInc/job/12346"));
+  assert.equal(k("https://acme.eightfold.ai/careers/job/99"), k("https://acme.eightfold.ai/careers/apply?pid=99")); assert.notEqual(k("https://acme.eightfold.ai/careers/job/99"), k("https://acme.eightfold.ai/careers/job/98"));
+});
 test("only a sentence that says it went through", () => {
   for (const yes of ["Thank you for applying!", "Your application has been submitted.", "We've received your application", "You have successfully applied"]) assert.ok(H.confirmText(yes), yes);
   for (const no of ["Submit your application", "Once your application is submitted, we'll email you", "Your application could not be submitted", "You have already applied to this job", "If you have submitted an application before, sign in", "Application submitted"]) assert.equal(H.confirmText(no), "", no);
