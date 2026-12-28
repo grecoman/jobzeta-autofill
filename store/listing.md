@@ -6,19 +6,19 @@
 
 **Description** (never list the hiring systems here: the store rejected 0.3.2 for that on review, as keyword spam)
 
-Fill in job applications with the details and tailored resume you saved on Jobzeta. You check every answer and submit it
-yourself.
+Fill in job applications with the details and tailored resume you saved on Jobzeta. You check the answers, and nothing
+is submitted until you press Submit.
 
 - Fills your contact details, work history, education, links and common questions
 - Attaches the resume and cover letter you made for that job on Jobzeta
-- Outlines the questions that need you, so you can see what's left
+- Shows you the questions that need you, on Jobzeta, while the employer's form fills in a background tab
 - Fills several saved roles one after another, and notifies you when a form needs an answer
 - Marks the job as applied on Jobzeta after you submit
 
 Works on the application forms of more than 20 hiring systems. The full list is at jobzeta.com/autofill. Some have had little
 testing on real forms, so expect to do more yourself there.
 
-It never submits an application, creates an account or types a password for you. It is designed to leave signatures and "I agree" or
+It never submits an application unless you press Submit, and never creates an account or types a password for you. It is designed to leave signatures and "I agree" or
 "I certify" questions for you to answer. Your details stay in your browser's memory
 and are cleared when you close it. No ads, no analytics. The code is open source.
 
@@ -33,12 +33,14 @@ account.
   the progress message around a form embedded in a company's page.
 - `alarms`: moves on when a form takes too long, so one page can't hold up the rest.
 - `notifications`: tells the applicant when a form in another tab needs their answer or is ready to check.
-- Host access, application sites: read the form's questions and fill them in.
-- Host access, jobzeta.com: get the applicant's details with their sign-in, and mark a submitted job as applied.
+- Host access, application sites: read the form's questions, fill them in, and press its Next or Submit when the applicant presses it on Jobzeta.
+- Host access, jobzeta.com: get the applicant's details with their sign-in, show the open form's questions there
+  for the applicant to answer, and mark a submitted job as applied.
 - Remote code: none.
 
 **Data use form:** personally identifiable information, authentication information (uses the Jobzeta sign-in cookie; never
-reads it), website content (form questions, processed on the device only). Not sold, not used for anything unrelated, not used
+reads it), website content (form questions: shown on the applicant's Jobzeta page; the wording of ones left blank, and the answers
+the applicant gives them, are sent to jobzeta.com). Not sold, not used for anything unrelated, not used
 for creditworthiness.
 
 **Privacy policy:** https://jobzeta.com/privacy#autofill  ·  **Support:** help@jobzeta.com

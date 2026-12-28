@@ -234,6 +234,7 @@
       sessionStorage.setItem(OURS, JSON.stringify(all));
     } catch {}
   };
+  AAF.dropOurs = (f) => { try { const all = oursAll(); delete all[oursKey(f)]; sessionStorage.setItem(OURS, JSON.stringify(all)); } catch {} };
   // The record for this field when it still shows what we wrote, else null.
   AAF.ours = (f) => {
     const r = oursAll()[oursKey(f)];

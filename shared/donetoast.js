@@ -24,7 +24,7 @@
     document.getElementById("aaf-progress")?.remove(); // the "Autofilling…" panel gives way to this toast
     const host = document.createElement("div");
     host.id = ID;
-    host.style.cssText = `position:fixed;top:${document.querySelector("[data-jobzeta-form]") ? 92 : 16}px;right:16px;z-index:2147483647;`;
+    host.style.cssText = "position:fixed;top:16px;right:16px;z-index:2147483647;";
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
       <style>
@@ -203,7 +203,7 @@
       old?.remove();
       host = document.createElement("div");
       host.id = ID;
-      host.style.cssText = `position:fixed;top:${document.querySelector("[data-jobzeta-form]") ? 92 : 16}px;right:16px;z-index:2147483647;`;
+      host.style.cssText = "position:fixed;top:16px;right:16px;z-index:2147483647;";
       const root = host.attachShadow({ mode: "open" });
       root.innerHTML = `
         <style>

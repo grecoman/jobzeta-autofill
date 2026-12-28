@@ -21,10 +21,6 @@
     u.pathname = s.form;
     return u.href;
   }
-  // Forms that may be shown inside a Jobzeta page: these sites allow it and keep nothing in cookies a frame would lose
-  // (checked 2026-12-27). Jobvite and JazzHR do, so theirs open in a tab. The same list: src/lib/autofill/messages.ts.
-  const EMBEDS = /(^|\.)(greenhouse\.io|lever\.co|workable\.com|bamboohr\.com)$/;
-  const embeds = (raw) => { const u = parse(raw); return u?.protocol === "https:" && EMBEDS.test(u.hostname); };
   // The posting a page belongs to: the site's own job id, else the address without its apply step.
   function jobKey(raw) {
     const u = parse(raw);
@@ -64,5 +60,5 @@
   const LATER = /\b(until|if|when|whenever|once|after|before|unless|as soon as|in case|will be|may be)\b/;
   const closedText = (text) => String(text || "").slice(0, 4000).split(/[.!?\n]+/).some((s) => GONE.test(plain(s)) && !LATER.test(plain(s)));
   const closedUrl = (raw) => { const u = parse(raw); return !!u && /(^|\.)workable\.com$/.test(u.hostname) && u.searchParams.has("not_found"); };
-  globalThis.JZ_HOSTS = { embeds, formUrl, jobKey, thanksPage, confirmText, closedText, closedUrl };
+  globalThis.JZ_HOSTS = { formUrl, jobKey, thanksPage, confirmText, closedText, closedUrl };
 })();

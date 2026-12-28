@@ -49,6 +49,9 @@
     put({ at: Date.now(), doc: docId, had: confirmations() });
     poll();
   }
+  AAF.armSubmission = arm; // the applicant's Submit on Jobzeta (shared/mirror.js)
+  // Looks now: true once the site has confirmed it.
+  AAF.checkSubmission = async () => { const was = !!get(); await check(); return was && !get(); };
   AAF.noteFill = (stats) => { filled ||= stats.filled + stats.kept > 0; };
   AAF.watchSubmission = () => {
     document.addEventListener("click", (e) => { if (AAF.trustedEvent(e) && AAF.isSubmitControl(e.target)) arm(e.target); }, true);

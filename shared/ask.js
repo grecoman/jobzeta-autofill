@@ -58,6 +58,7 @@
       if (["radio", "dropdown", "checkgroup"].includes(f.type)) {
         q.options = ((await A.readOptions?.(f)) || []).map((o) => String(o).trim().slice(0, 300)).filter((o) => o && !/^(select|choose|please select)\b.{0,20}$|^-+$/i.test(o)).slice(0, 80);
         if (!q.options.length) continue;
+        AAF.keepOptions?.(f, q.options);
       }
       asked.push({ f, q });
     }

@@ -1,7 +1,7 @@
 # Jobzeta Autofill (beta)
 
 A Chrome extension that fills in job application forms with your [Jobzeta](https://jobzeta.com) details and the resume for
-that job. **You check every answer and submit it yourself.** It never clicks Submit or Next, creates accounts, types
+that job. **You check the answers, and nothing is submitted until you press Submit.** It never creates accounts, types
 passwords or solves CAPTCHAs, and it's built to leave anything that asks you to agree, consent or certify for you to answer. Questions it can't answer from your saved details get a dashed amber outline for you.
 
 It's a beta: it can miss a question or pick a wrong option, so read the form before you send it. Found a problem? Open an
@@ -10,6 +10,10 @@ issue, or write to help@jobzeta.com. Please leave personal details out of issues
 ## How it works
 1. Choose **Autofill** on a job at Jobzeta, or open an application form and press the button on the page (Alt+Shift+F).
    If the posting hides its form behind its own Apply button, that button is pressed for you.
+   From a job at Jobzeta, the form opens in a background tab and you answer, check and submit it on the Jobzeta page: each
+   answer goes into the real form, and your Next or Submit there presses the form's own button, once per press. It never
+   presses either one unless you do. Anything that has to be done on the employer's page (a CAPTCHA, a sign-in, an extra
+   file) brings that page forward.
 2. The extension asks jobzeta.com for your details, using the sign-in already in your browser, and fills the form.
    From Jobzeta you can also fill several saved roles at once: each opens in a background tab, one after another, and a
    notification tells you when a form needs you.
@@ -38,6 +42,7 @@ folder.
 | `background.js` | starts fills, remembers which job a tab was opened for |
 | `jobzeta.js` | everything exchanged with jobzeta.com |
 | `shared/site.js` | the messages a jobzeta.com page can exchange with the extension |
+| `shared/mirror.js` | showing a form on the Jobzeta page, and putting the applicant's answers and presses into it |
 | `shared/form.js`, `profile.js`, `main.js` | reading a form, choosing answers, running the fill |
 | `shared/submitted.js` | noticing that you submitted |
 | `adapters/` | what's particular to each application system |

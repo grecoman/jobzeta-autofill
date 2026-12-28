@@ -98,9 +98,19 @@
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
   // shows its form only after you press its own Apply button says so; that button is yours to press.
-  let waiting = null, asked = false, hinted = false, pressed = 0, main = window.top === window; // main: or the frame Jobzeta shows the form in
+  let waiting = null, asked = false, hinted = false, pressed = 0;
   const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
-  if (AAF.alive()) tell("WAITING").then((r) => { waiting = r?.waiting ? Date.now() : 0; main ||= !!r?.embed && window.parent === window.top; });
+  if (AAF.alive()) tell("WAITING").then((r) => {
+    waiting = r?.waiting ? Date.now() : 0;
+    // A form Jobzeta shows, on a page that loaded again (the site sent it back, or its next step is a page of its own).
+    if (r?.review && !waiting) backAgain(Date.now() + 20000);
+  });
+  function backAgain(until) {
+    if (!AAF.alive() || Date.now() > until) return;
+    if (!A.isFormPage() || !AAF.settled(5000)) return void setTimeout(() => backAgain(until), 700);
+    AAF.mirrorOn?.();
+    AAF.mirrorNow?.(A);
+  }
   // The posting's own "Apply" button, which only opens the form: pressed for the applicant, who asked for exactly that on
   // Jobzeta. Never on sites where it leads to making an account, and never "Apply with LinkedIn / Indeed".
   const APPLY_TEXT = /^(apply|apply now|apply here|apply online|apply for (this )?(job|position|role|opening)( online)?|apply to (this )?(job|position|role)|start (your )?application|apply manually|i m interested)$/;
@@ -123,17 +133,19 @@
       const r = await tell("FORM_READY");
       if (!r?.start) return;
       AAF.fillBehind(r.behind);
+      if (r.review) AAF.mirrorOn?.();
       const res = await fillPage().catch(() => ({ error: "Autofill stopped. Reload the page and try again." }));
-      AAF.fillBehind(false);
+      if (r.review) await AAF.mirrorNow?.(A);
+      else AAF.fillBehind(false);
       // They haven't touched this page yet: start them at the first question that needs them, else where the form begins
       // (Greenhouse puts it under the whole job description).
       const first = document.querySelector(AAF.OPEN);
       const top = !first && AAF.formTop?.();
       if (!res?.error && !res?.stopped) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
-    } else if (main && pressed < 2 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
+    } else if (window.top === window && pressed < 2 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
       pressed++;
-    } else if (!hinted && main && Date.now() - waiting > 5000 + pressed * 4000) {
+    } else if (!hinted && window.top === window && Date.now() - waiting > 5000 + pressed * 4000) {
       hinted = true;
       const H = globalThis.JZ_HOSTS;
       if (H.closedUrl(location.href) || H.closedText(document.body?.innerText)) {
@@ -156,7 +168,10 @@
   let nextTimer = 0;
   document.addEventListener("click", (e) => {
     const b = AAF.trustedEvent(e) && e.target.closest?.('button, input[type="submit"], input[type="button"], a, [role="button"]');
-    if (!b || AAF.isOwnUI?.(b) || !NEXT_TEXT.test(norm(b.innerText || b.value || "")) || running || !stepsDone.size || !A.isFormPage()) return;
+    if (b) nextPressed(b);
+  }, true);
+  function nextPressed(b) {
+    if (AAF.isOwnUI?.(b) || !NEXT_TEXT.test(norm(b.innerText || b.value || "")) || running || !stepsDone.size || !A.isFormPage()) return;
     AAF.rememberGiven?.(A);
     const from = stepNow(), until = Date.now() + 15000;
     stepsDone.add(from);
@@ -174,11 +189,13 @@
       clearInterval(nextTimer);
       dbg("the next step of the form: filling it too");
       fillPage({ nextStep: true }).then((res) => {
+        AAF.mirrorNow?.(A);
         if (res?.error) return;
         document.querySelector(AAF.OPEN)?.scrollIntoView({ block: "center" });
       }).catch(() => {});
     }, 500);
-  }, true);
+  }
+  AAF.nextPressed = nextPressed; // for the applicant's Next on Jobzeta
 
   // Fields the user edited by hand during this page session (trusted input / change / click events
   // inside them). Their values are never replaced; if they differ from the profile they're outlined
@@ -927,5 +944,11 @@
       return;
     }
     if (msg?.type === "PING") sendResponse({ ok: true });
+    // From the Jobzeta page this form was opened on (shared/mirror.js). While a fill runs, only a look.
+    if (msg?.type === "FORM_ACT") {
+      if (running) { sendResponse({ ok: false, busy: true, error: "Still filling in. One moment." }); return; }
+      AAF.mirrorAct(A, msg).then(sendResponse);
+      return true;
+    }
   });
 })();

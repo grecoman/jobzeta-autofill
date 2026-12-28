@@ -41,14 +41,16 @@ async function openForm(t, job, tab, more = {}) {
   await chrome.alarms.create(`form:${made.id}`, { delayInMinutes: FORM_MIN });
   return made;
 }
-// "Apply with Autofill" on a job page: the form opens beside it and fills once. `embed`: the page shows the form itself, in
-// a frame, at the address in the answer; the tab being filled is then the Jobzeta page's own.
+// "Apply with Autofill" on a job page: the form opens beside it and fills once. `review`: it opens behind the page,
+// which shows the form's questions itself (shared/mirror.js) and never loses the applicant to another tab.
 async function openFromSite(job, sender) {
   if (!validJob(job)) return { ok: false, error: "This job has no application link we can open." };
-  if (job.embed && JZ_HOSTS.embeds(job.url)) {
-    await withTabs((t) => void (t[sender.tab.id] = { jobId: job.jobId, company: job.company, start: true, at: Date.now(), page: JZ_HOSTS.jobKey(job.url), embed: true }));
-    await chrome.alarms.create(`form:${sender.tab.id}`, { delayInMinutes: FORM_MIN });
-    return { ok: true, url: JZ_HOSTS.formUrl(job.url) };
+  if (job.review) {
+    // Started afresh: the tab from an earlier try would be a second form for the same job.
+    const old = await withTabs((t) => { const ids = Object.keys(t).filter((id) => t[id].jobId === job.jobId && t[id].review); for (const id of ids) delete t[id]; return ids; });
+    for (const id of old) await chrome.tabs.remove(+id).catch(() => {});
+    await withTabs((t) => openForm(t, job, { active: false, index: sender.tab.index + 1, windowId: sender.tab.windowId }, { behind: true, review: true, site: sender.tab.id }));
+    return { ok: true, review: true };
   }
   await withTabs((t) => openForm(t, job, { active: true, index: sender.tab.index + 1, openerTabId: sender.tab.id }));
   return { ok: true };
@@ -127,6 +129,7 @@ const notify = (id, title, message, tabs) => {
   chrome.notifications.create(id, { type: "basic", iconUrl: "icons/icon128.png", title, message });
 };
 async function notifyTab(tabId, title, message) {
+  if ((await tabRecord(tabId))?.review) return; // the Jobzeta page they're on says it
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   const win = tab && (await chrome.windows.get(tab.windowId).catch(() => null));
   if (tab && !(tab.active && win?.focused)) notify(`tab:${tabId}`, title, message);
@@ -156,9 +159,9 @@ const HANDLERS = {
   // A supported page loaded: is this the tab "Apply with Autofill" opened, still waiting for its form?
   WAITING: (msg, s, send) => reply(withTabs((t) => {
     const r = t[s.tab.id];
-    if (!r?.start || Date.now() - r.at > WAIT_MS) return { waiting: false };
+    if (!r?.start || Date.now() - r.at > WAIT_MS) return { waiting: false, review: !!r?.review && !r.sent };
     r.seen = true;
-    return { waiting: true, embed: !!r.embed };
+    return { waiting: true };
   }), send, { waiting: false }),
   // Its form is on screen. The first frame to say so fills it, once.
   FORM_READY: (msg, s, send) => reply(withTabs((t) => {
@@ -166,7 +169,7 @@ const HANDLERS = {
     const start = !!r?.start && Date.now() - r.at <= WAIT_MS;
     if (r) Object.assign(r, { start: false, auto: start });
     if (start) chrome.alarms.create(`form:${s.tab.id}`, { delayInMinutes: FILL_MIN });
-    return { start, behind: !!r?.behind };
+    return { start, behind: !!r?.behind, review: !!r?.review };
   }), send, { start: false }),
   // The fill it started couldn't: signed out, offline, too many at once. The rest of a list would fail the same way.
   FILL_FAILED: (msg, s) => void (async () => {
@@ -208,14 +211,28 @@ const HANDLERS = {
   // The site itself confirmed the application after the applicant's own submit click (shared/submitted.js).
   SUBMITTED: (msg, s, send) => reply((async () => {
     const r = await tabRecord(s.tab.id);
-    if (!r?.jobId || !r.filled) return { marked: false };
+    if (!r?.jobId || !r.filled || r.sent) return { marked: false };
     const marked = await JOBZETA.applied(r.jobId);
     tellSite(r.jobId, "submitted");
-    await withTabs((t) => void delete t[s.tab.id]);
+    await withTabs((t) => { if (t[s.tab.id]?.review) t[s.tab.id].sent = true; else delete t[s.tab.id]; });
     return { marked };
   })(), send, { marked: false }),
   SITE_OPEN: (msg, s, send) => fromSite(s, send, () => openFromSite(msg, s)),
   SITE_OPEN_ALL: (msg, s, send) => fromSite(s, send, () => openAll(msg.jobs, s)),
+  // The form as it stands, to the Jobzeta page it was opened from and no other.
+  FORM_STATE: (msg, s) => void (async () => {
+    const r = await withTabs((t) => { const x = t[s.tab.id]; if (x?.review) x.frame = s.frameId; return x && { ...x }; });
+    if (r?.review) chrome.tabs.sendMessage(r.site, { type: "SITE_FORM", jobId: r.jobId, form: msg.form }).catch(() => {});
+  })(),
+  // From that page: an answer, a menu's choices, or the applicant's own Submit. A page loaded again takes its form over.
+  SITE_ACT: (msg, s, send) => fromSite(s, send, async () => {
+    const id = await withTabs((t) => { const k = Object.keys(t).filter((x) => t[x].jobId === msg.jobId && t[x].review && !t[x].start && !t[x].sent).sort((a, b) => t[b].at - t[a].at)[0]; if (k) t[k].site = s.tab.id; return k; });
+    const r = id && (await tabRecord(+id));
+    if (!r) return { ok: false, gone: true, error: "The form’s tab was closed. Start again to reopen it." };
+    const res = await chrome.tabs.sendMessage(+id, { type: "FORM_ACT", act: msg.act, key: msg.key, values: msg.values, term: msg.term }, { frameId: r.frame ?? 0 }).catch(() => null);
+    // A submit that takes the form to another page takes the answer with it: that page says what became of it.
+    return res || (msg.act === "submit" ? { ok: true, moved: true } : { ok: false, error: "The form didn’t answer. Try again, or open their page." });
+  }),
   SITE_SHOW: (msg, s, send) => fromSite(s, send, async () => {
     const ids = await withTabs((t) => Object.keys(t).filter((id) => t[id].jobId === msg.jobId).sort((a, b) => t[b].at - t[a].at));
     for (const id of ids) if (await showTab(+id)) return { ok: true };

@@ -3350,6 +3350,8 @@
       },
       setField: setFieldRaw,
       readOptions,
+      // A choice question's options with their controls (shared/mirror.js); a plain list has no controls of its own.
+      choices: (f) => f.type === "checkgroup" ? choiceOptions(f.c, "checkbox") : f.type === "radio" ? (f.kind === "toggle" ? toggleOpts(f) : choiceOptions(f.c, "radio")) : f.type === "dropdown" && f.kind === "native" ? selectOptions(f.ctrl) : [],
       fillSections,
       fillLate,
       // An empty education / work field the late section step would fill (main.js counts them in late reveals).
