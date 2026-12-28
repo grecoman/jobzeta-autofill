@@ -55,7 +55,8 @@
       if (OWN === "successfactors" && !/^\/talentcommunity\/apply\//.test(location.pathname)) return false;
       const at = location.host + location.pathname;
       if (firstStep()) return !!(formAt = at);
-      return formAt === at && [...document.querySelectorAll(`${FIELDS}, [role="combobox"]`)].some((el) => visible(el) && usable(el) && !el.closest("header, nav, footer, [role=search]"));
+      // AAF.laterStep: a page the applicant's own Next led to, in a tab with a form of theirs (shared/main.js).
+      return (formAt === at || !!AAF.laterStep) && [...document.querySelectorAll(`${FIELDS}, [role="combobox"]`)].some((el) => visible(el) && usable(el) && !el.closest("header, nav, footer, [role=search]"));
     };
     function firstStep() {
       const all = [...document.querySelectorAll(FIELDS)].filter(usable);

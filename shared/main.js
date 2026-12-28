@@ -103,6 +103,8 @@
   if (AAF.alive()) tell("WAITING").then((r) => {
     if (r?.waiting) return void waitForForm();
     waiting = 0;
+    // A later step can be a single yes / no question, with nothing else to tell it's a form by.
+    AAF.laterStep = !!(r?.next || r?.review);
     if (r?.next) return void newStep(r);
     // A form Jobzeta shows, on a page that loaded again (the site sent it back).
     if (r?.review) backAgain(Date.now() + 20000);
@@ -119,6 +121,7 @@
     let last = "";
     for (const until = Date.now() + 30000; Date.now() < until && AAF.alive(); await AAF.delay(300)) {
       if (signInPage()) return signInAgain();
+      if (globalThis.JZ_HOSTS.confirmText((document.body?.innerText || "").slice(0, 3000), { short: true })) return; // sent
       if (!A.isFormPage() || A.passiveFrame?.() || !AAF.settled(5000)) continue;
       const now = stepNow();
       if (!now || now !== last) { last = now; continue; }
@@ -149,10 +152,16 @@
     AAF.mirrorNow?.(A);
   }
   // The posting's own "Apply" button, which only opens the form: pressed for the applicant, who asked for exactly that on
-  // Jobzeta. Never on sites where it leads to making an account, and never "Apply with LinkedIn / Indeed".
+  // Jobzeta. Never "Create account" or "Sign in", and never "Apply with LinkedIn / Indeed".
   const APPLY_TEXT = /^(apply|apply now|apply here|apply online|apply for (this )?(job|position|role|opening)( online)?|apply to (this )?(job|position|role)|start (your )?application|apply manually|apply without (an )?account|(apply|continue) as (a )?guest|i ?m interested)$/;
   const PLAINER = /manually|without|guest/; // of several, the way in that needs no account
-  const ACCOUNTS = new Set(["icims", "successfactors", "ukg", "adp"]);
+  // Systems that ask for an account first. Their Apply leads to it; the account itself is always the applicant's to make.
+  const ACCOUNTS = new Set(["workday", "icims", "successfactors", "ukg", "adp"]);
+  function applyButton() {
+    const said = (el) => norm(el.innerText || el.getAttribute("aria-label") || "");
+    const all = [...document.querySelectorAll('a[href], button, [role="button"]')].filter((el) => AAF.visible(el) && !el.disabled && !AAF.isOwnUI?.(el) && !el.closest("form") && APPLY_TEXT.test(said(el)));
+    return all.find((el) => PLAINER.test(said(el))) || all[0];
+  }
   function pressApply() {
     if (!AAF.alive()) return false;
     // A SuccessFactors posting on the employer's own address: its Apply is a menu (LinkedIn, or this link).
@@ -163,16 +172,13 @@
       location.assign(sf.href);
       return true;
     }
-    if (ACCOUNTS.has(A.name)) return false;
     // Eightfold's "You are navigating away" page: its only link is the employer's own form.
     if (A.name === "eightfold" && location.pathname === "/r") {
       const on = [...document.querySelectorAll('a[href^="https:"]')].find((x) => x.host !== location.host && x.textContent.trim().startsWith("https://"));
       if (on) location.assign(on.href);
       return !!on;
     }
-    const said = (el) => norm(el.innerText || el.getAttribute("aria-label") || "");
-    const all = [...document.querySelectorAll('a[href], button, [role="button"]')].filter((el) => AAF.visible(el) && !el.disabled && !AAF.isOwnUI?.(el) && !el.closest("form") && APPLY_TEXT.test(said(el)));
-    const b = all.find((el) => PLAINER.test(said(el))) || all[0];
+    const b = applyButton();
     if (!b) return false;
     tell("LED"); // the page it leads to is still this job's, whatever its address
     dbg(`opening the form: "${(b.innerText || "").trim().slice(0, 40)}"`);
@@ -192,7 +198,9 @@
     const boxes = boxesNow();
     return boxes.some((x) => x.type === "password") && !document.querySelector('input[type="file"]') && boxes.filter((x) => x.type !== "password").length <= 10;
   }
-  const gate = () => signInPage() || [...document.querySelectorAll('input[type="password"], iframe[src*="captcha-delivery.com"]')].some(AAF.visible);
+  // Only an email box, on a system that asks who you are first (iCIMS), and nothing to press Apply on.
+  const whoPage = () => { const b = ACCOUNTS.has(A.name) && !globalThis.JZ_SYSTEM ? boxesNow() : []; return b.length === 1 && /e-?mail|log-?in|user/i.test(`${b[0].type} ${b[0].name} ${b[0].id} ${b[0].autocomplete}`) && !applyButton(); };
+  const gate = () => signInPage() || whoPage() || [...document.querySelectorAll('input[type="password"], iframe[src*="captcha-delivery.com"]')].some(AAF.visible);
   async function startWhenReady() {
     if (!waiting || asked || running) return;
     if (signIn) {
@@ -221,7 +229,7 @@
     } else if (!signIn && Date.now() - waiting > 1500 && gate()) {
       signIn = true; // a sign-in, or a check that they're a person: theirs to do; the fill starts once the form opens
       tell("FORM_SIGNIN");
-    } else if (window.top === window && !signIn && pressed < 3 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
+    } else if ((window.top === window || A.name === "icims") && !signIn && pressed < 3 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
       pressed++;
     } else if (!hinted && window.top === window && Date.now() - waiting > 5000 + pressed * 4000) {
       hinted = true;
