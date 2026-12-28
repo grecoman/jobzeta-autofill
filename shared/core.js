@@ -166,10 +166,11 @@
 
   async function waitFor(fn, timeout = 3000, step = 100) {
     const end = now() + timeout;
-    while (now() < end) {
+    // Most changes come at once: looked for closely at first, then every `step`.
+    for (let i = 0; now() < end; i++) {
       const v = fn();
       if (v) return v;
-      await sleep(step);
+      await sleep(i < 8 ? Math.min(step, 25) : step);
     }
     return null;
   }

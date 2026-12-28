@@ -94,7 +94,7 @@
     }
     showButton(A.isFormPage(), A.buttonSpot?.());
     progress.keep();
-    startWhenReady();
+    if (!waiting) startWhenReady();
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
   // shows its form only after you press its own Apply button says so; that button is yours to press.
@@ -102,6 +102,8 @@
   const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
   if (AAF.alive()) tell("WAITING").then((r) => {
     waiting = r?.waiting ? Date.now() : 0;
+    // Someone is waiting for this one: looked at more often than once a second.
+    if (waiting) (async () => { while (!asked && AAF.alive() && Date.now() - waiting < 15 * 60000) { startWhenReady(); await AAF.delay(Date.now() - waiting < 60000 ? 200 : 1000); } })();
     // A form Jobzeta shows, on a page that loaded again (the site sent it back, or its next step is a page of its own).
     if (r?.review && !waiting) backAgain(Date.now() + 20000);
   });
@@ -808,6 +810,13 @@
         }
       }
 
+      const markLeft = () => {
+        for (const f of questions) if (!f.done && !f.markedNeeds) { mark(f, "needs"); stats.needs++; f.markedNeeds = true; }
+      };
+      // Asked now, so Jobzeta works on them while the sections below fill.
+      markLeft();
+      await AAF.askEarly?.(A, (f) => profileTarget(f));
+
       // Optional adapter step after the main pass (Greenhouse: education, after the resume re-render).
       AAF.setStep("Education");
       if (A.fillLate) await A.fillLate(p, stats);
@@ -817,7 +826,8 @@
       // "5a. Up to 2 rounds each time.
       const lateReveal = async (when) => {
         for (let round = 0; round < 2; round++) {
-          await sleep(400); // let the portal render the follow-up
+          // The portal gets 400 ms to render the follow-up, counted from the last thing done on the form.
+          await sleep(Math.max(0, 400 - (performance.now() - (AAF.actedAt || 0))));
           added = false;
           const at = queue.length;
           sectionRevealed = 0;
@@ -832,9 +842,6 @@
       };
       AAF.setStep("Looking for follow-up questions");
       await lateReveal("after the main pass");
-      const markLeft = () => {
-        for (const f of questions) if (!f.done && !f.markedNeeds) { mark(f, "needs"); stats.needs++; f.markedNeeds = true; }
-      };
       markLeft();
       // What no rule could place, worked out from their details (shared/ask.js). An answer can reveal a follow-up.
       AAF.setStep("Reading the other questions");

@@ -42,15 +42,20 @@
     if (answers.length) chrome.runtime.sendMessage({ type: "JOBZETA_REMEMBER", answers: answers.slice(0, 60) }).catch(() => {});
   };
 
-  // Fills what it can and returns how many. `targetOf(f)`: what the rules said about the field.
-  AAF.askJobzeta = async (A, targetOf, stats) => {
+  // What this run has asked already, and the answers on their way.
+  let run = null, before = new Set(), coming = [];
+  const once = (f) => `${f.type}|${f.id}|${f.nl}`;
+  // The questions still open and not asked yet, sent off. `targetOf(f)`: what the rules said about the field.
+  async function ask(A, targetOf) {
+    if (run !== AAF.run) { run = AAF.run; before = new Set(); coming = []; }
     const open = A.discoverFields().filter((f) => TYPES.has(f.type) && f.c?.isConnected && visible(f.c) && !A.isFilled(f) && !A.isDisabled?.(f) && !A.isSectionField(f) &&
-      !f.notMine && !["trap", "honesty"].includes(f.c.dataset.wdaf) && (f.required || f.c.dataset.wdaf === "needs"));
-    if (!open.length) return 0;
+      !f.notMine && !before.has(once(f)) && !["trap", "honesty"].includes(f.c.dataset.wdaf) && (f.required || f.c.dataset.wdaf === "needs"));
+    if (!open.length) return;
     // An employer who wants no AI writing gets none: short facts only.
     const ownWords = R.AI_POLICY.test(R.norm(A.formText?.() || ""));
     const asked = [];
     for (const f of open.slice(0, 60)) {
+      before.add(once(f));
       const why = theirs(f, targetOf(f)) || (ownWords && f.type === "textarea" ? "their own writing" : "");
       if (why) { dbg(`left for you (${why}): ${(f.label || "").slice(0, 80)}`); continue; }
       const q = { id: asked.length, label: String(f.label || "").slice(0, 1200), type: f.type };
@@ -62,11 +67,22 @@
       }
       asked.push({ f, q });
     }
-    if (!asked.length) return 0;
+    if (!asked.length) return;
     // Theirs to answer if this doesn't: what they put there is worth keeping (AAF.rememberGiven).
     for (const { q } of asked) if (!q.near) left.set(`${q.type}|${q.label}`, q);
     dbg(`asking Jobzeta about ${asked.length} question${asked.length === 1 ? "" : "s"} the rules don't cover`);
-    const r = await AAF.untilCancel(chrome.runtime.sendMessage({ type: "JOBZETA_ANSWERS", questions: asked.map((x) => x.q) }).catch(() => null));
+    coming.push({ asked, reply: chrome.runtime.sendMessage({ type: "JOBZETA_ANSWERS", questions: asked.map((x) => x.q) }).catch(() => null) });
+  }
+  AAF.askEarly = ask;
+  // Fills what it can and returns how many.
+  AAF.askJobzeta = async (A, targetOf, stats) => {
+    await ask(A, targetOf);
+    let n = 0;
+    for (const c of coming.splice(0)) n += await fill(A, c, stats);
+    return n;
+  };
+  async function fill(A, { asked, reply }, stats) {
+    const r = await AAF.untilCancel(reply);
     AAF.checkStop();
     let n = 0;
     for (const a of r?.answers || []) {
@@ -84,5 +100,5 @@
     }
     dbg(`answered ${n} of ${asked.length}${r?.answers ? "" : " (Jobzeta couldn't be asked)"}`);
     return n;
-  };
+  }
 })();

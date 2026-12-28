@@ -106,6 +106,7 @@
     const stateName = (box, t) => (box && /state/i.test(box.id || "") && STATES[t]) || t;
     // Custom dropdowns: a combobox or a button that opens a listbox. `owner` is the one we opened.
     let owner = null;
+    let opener = ""; // what opened this form's last menu
     let home = "";
     const isPick = (el) => {
       if (!el || el.tagName === "SELECT" || el.tagName === "TEXTAREA" || ["radio", "checkbox", "file"].includes(el.type)) return false;
@@ -135,6 +136,8 @@
       match: isPick,
       controls: (root) => [...root.querySelectorAll('[role="combobox"]:not(input), [aria-haspopup="listbox"]:not(input)')].filter((el) => visible(el) && isPick(el) && !followsPhone(el) && !el.querySelector("input:not([type=hidden])")),
       searchable: (f) => f.ctrl.tagName === "INPUT" && !f.ctrl.readOnly,
+      // Its list comes only once something is typed.
+      afterTyping: (f) => isAddress(f) && !f.ctrl.value.trim(),
       menu: (f) => (owner !== f.ctrl ? null : menu() || (isAddress(f) ? f.ctrl : null)),
       // Several countries share +1, so a dialling-code list offers only the applicant's own country.
       // A street-address box with suggestions (Paylocity) also takes plain text: what was typed is its own option.
@@ -147,9 +150,11 @@
         home = norm(profile?.phoneCountry || "").replace(/ of america$/, "");
         f.ctrl.focus?.();
         click(boxOf(f.ctrl) || f.ctrl);
-        if (!(await waitFor(menu, 1000))) {
+        if (customSelect.afterTyping(f)) return customSelect.menu(f); // nothing to open yet
+        if (await waitFor(menu, opener === "key" ? 150 : 1000)) opener = "click";
+        else {
           key(f.ctrl, "ArrowDown");
-          await waitFor(menu, 700);
+          opener = (await waitFor(menu, 1000)) ? "key" : "";
         }
         return menu();
       },

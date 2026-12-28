@@ -47,6 +47,7 @@
   }
 
   function click(el) {
+    AAF.actedAt = performance.now(); // follow-up questions are waited for from here (shared/main.js)
     const blocked = navBlockReason(el);
     if (blocked) {
       dbg(`BLOCKED click on ${blocked} (the extension never navigates pages)`);
@@ -113,7 +114,8 @@
       el.dispatchEvent(new FocusEvent("blur"));
       el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     }
-    await sleep(50);
+    AAF.actedAt = performance.now();
+    await sleep(25);
   }
 
   Object.assign(AAF, { nativeSet, click, kbd, key, typeInto, navBlockReason });

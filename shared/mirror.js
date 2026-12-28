@@ -131,7 +131,7 @@
       if (error) row.error = error.slice(0, 200);
       if (A.isSectionField?.(f) || f.workBlock || f.eduBlock) row.section = f.eduBlock ? "Education" : "Work and education";
       if (f.type === "radio" || f.type === "checkgroup" || (f.type === "dropdown" && f.kind === "native")) row.options = A.choices ? A.choices(f).map((o) => o.text) : [];
-      else if (f.type === "dropdown") row.options = optionsOf.get(nameOf(f)) || undefined;
+      else if (f.type === "dropdown") row.options = optionsOf.get(nameOf(f)) || (A.afterTyping?.(f) ? [] : undefined); // none: a box to type in
       if (row.options) row.options = row.options.filter((o) => o && !/^(select|choose|please select)\b.{0,20}$|^-+$/i.test(o)).slice(0, 300).map((o) => o.slice(0, 300));
       if (native) row.native = native;
       if (f.ctrl?.placeholder && f.type !== "dropdown" && !tagBox(f)) row.hint = String(f.ctrl.placeholder).slice(0, 80);
@@ -154,10 +154,16 @@
   // The fill has ended, here or on a later step: the page gets what's on the form now.
   AAF.mirrorNow = async (A) => {
     if (!on) return;
-    // The menus of questions still open, read once so their choices show at once on Jobzeta.
-    for (const f of fieldsNow(A).filter((f) => f.type === "dropdown" && f.kind !== "native" && f.c.dataset.wdaf === "needs" && !optionsOf.has(nameOf(f))).slice(0, 25)) AAF.keepOptions(f, await A.readOptions(f).catch(() => null));
+    // The menus of questions still open, read once so their choices show at once on Jobzeta. A slow one doesn't hold up the
+    // rest: the form shows, and what they change meanwhile waits its turn behind this.
+    const soon = setTimeout(() => tell(A), 700);
+    await (chain = chain.catch(() => {}).then(() => readMenus(A)));
+    clearTimeout(soon);
     tell(A);
   };
+  async function readMenus(A) {
+    for (const f of fieldsNow(A).filter((f) => f.type === "dropdown" && f.kind !== "native" && f.c.dataset.wdaf === "needs" && !optionsOf.has(nameOf(f)) && !A.afterTyping?.(f)).slice(0, 25)) AAF.keepOptions(f, await A.readOptions(f).catch(() => null));
+  }
   // While it fills: each question as it's reached and each answer as it lands, so the wait on Jobzeta shows what's happening.
   // It only reports; a problem here never touches the fill.
   const ids = new WeakMap();

@@ -122,6 +122,8 @@
     return list.filter(([, el]) => el && !seen.has(el) && seen.add(el) && (el === inp || visible(el)));
   }
   // Click until the input is in the wanted state and stays there. Returns how it got there, or null.
+  // What worked on the last one is tried first: a form builds its choices alike, and each way that does nothing takes time.
+  let worked = "";
   async function setChecked(inp, want, what) {
     const id = inp.id;
     const cur = () => (inp.isConnected ? inp : (id && document.getElementById(id)) || inp);
@@ -133,7 +135,8 @@
     };
     if (is()) return "already";
     const tried = [];
-    for (const [how, el] of clickTargets(cur())) {
+    const targets = clickTargets(cur());
+    for (const [how, el] of [...targets.filter(([h]) => h === worked), ...targets.filter(([h]) => h !== worked)]) {
       tried.push(how);
       click(el);
       if (!(await waitFor(is, 800))) {
@@ -152,7 +155,7 @@
       x.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
       x.dispatchEvent(new FocusEvent("blur"));
       if (tried.length > 1) dbg(`${what}: registered after clicking the ${how} (tried ${tried.join(", ")})`);
-      return how;
+      return (worked = how);
     }
     const x = cur();
     dbg(`${what}: didn't register (tried ${tried.join(", ")}; checked=${x.checked}, aria-checked=${x.getAttribute("aria-checked") ?? styledOf(x)?.getAttribute("aria-checked") ?? "none"}); HTML: ${(x.closest("label")?.parentElement || x.parentElement)?.outerHTML.slice(0, 400)}`);

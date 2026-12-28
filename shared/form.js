@@ -641,7 +641,7 @@
       el?.blur?.();
       // blur() fires no events when the page isn't focused; react-select needs focusout to reset.
       el?.dispatchEvent?.(new FocusEvent("focusout", { bubbles: true }));
-      await sleep(100);
+      await sleep(40);
     }
     // react-select only opens on a control click once it believes its input is focused, and el.focus()
     // fires no focus events while the page itself isn't focused (DevTools open, another window). So
@@ -671,6 +671,8 @@
     }
     // Open the menu: focus (some boards open on focus), else mousedown on the control (clicking an
     // already-open menu would close it), else ArrowDown. Logs which method opened it.
+    // The menus of one form open the same way: what opened the last one is tried without waiting for the others first.
+    let opener = "";
     async function openReact(f) {
       live(f);
       if (isCustom(f)) {
@@ -681,7 +683,7 @@
       const ctl = f.ctrl.closest('[class*="control"]') || f.ctrl;
       focusReact(f);
       let method = "focus";
-      let menu = await waitFor(() => reactMenu(f), 300);
+      let menu = await waitFor(() => reactMenu(f), opener === "click" ? 30 : 300);
       if (!menu) {
         method = "click";
         click(ctl);
@@ -692,6 +694,7 @@
         kbd(f.ctrl, "keydown", "ArrowDown", 40);
         menu = await waitFor(() => reactMenu(f), 800);
       }
+      opener = menu ? method : "";
       dbg(`${f.label.slice(0, 60)}: menu ${menu ? `opened by ${method}` : "did not open on focus, click, or ArrowDown"}`);
       return menu;
     }
@@ -747,7 +750,7 @@
     async function setReact(f, wanted) {
       const alts = (Array.isArray(wanted) ? wanted : [wanted]).filter(Boolean).map(String);
       await openReact(f);
-      let opts = await menuOptions(f, 1500);
+      let opts = await menuOptions(f, isCustom(f) && CS.afterTyping?.(f) ? 50 : 1500);
       // Leftover search text filters the menu (a previous attempt's typing): clear it and read again.
       if (!opts.length && !cfg.valueFromInput && !isCustom(f) && (f.ctrl.value || "").trim()) {
         dbg(`${f.label.slice(0, 60)}: the menu was filtered by leftover text "${f.ctrl.value}", clearing it`);
@@ -2068,7 +2071,7 @@
       if (f.type === "dropdown")
         return AAF.focusStep("dropdown", async () => {
           await openReact(f);
-          const o = (await menuOptions(f, 1500)).map((x) => x.text);
+          const o = (await menuOptions(f, isCustom(f) && CS.afterTyping?.(f) ? 50 : 1500)).map((x) => x.text);
           await closeReact(f);
           return o;
         });
@@ -2537,6 +2540,9 @@
         // iCIMS: its own check already said whether the file on record is this one.
         if (rec.own && !rec.failed && (plain(rec) || named(rec))) continue;
         if (!rec.own && !named(rec)) await loaded(patience());
+        // One that only its own box shows was taken on trust after a second, so the rest could go on: a page that drops it
+        // has done so within two.
+        if (!rec.own && !rec.seen && plain(rec)) await waitFor(() => named(rec) || !plain(rec), Math.max(0, rec.at + 2200 - Date.now()));
         if (rec.own) dbg("resume: still not shown on the form, left for you");
         else {
           if (rec.took && !rec.seen) await waitFor(() => onForm(rec) || refused(rec), Math.max(0, rec.at + 15000 - Date.now()));
@@ -2680,7 +2686,7 @@
       rec.shown = uploaded;
       giveFile(rec, input);
       // A plain form keeps the file in its input and shows it there: no upload to wait for.
-      let ok = !!(await waitFor(() => leaving || showing(rec) || lost(rec) || (Date.now() - rec.at > 2000 && plain(rec)), 5000)) && !(lost(rec) && !showing(rec));
+      let ok = !!(await waitFor(() => leaving || showing(rec) || lost(rec) || (Date.now() - rec.at > 900 && plain(rec)), 5000)) && !(lost(rec) && !showing(rec));
       // A portal that may still reload right after showing the file (iCIMS tenants differ): a short wait for it.
       if (ok && !leaving && cfg.reloadGrace) await waitFor(() => leaving, cfg.reloadGrace);
       removeEventListener("beforeunload", onLeave);
@@ -2725,7 +2731,7 @@
       const names = (el) => (el?.innerText || "").includes(coverFile.name) || AAF.uploadedFiles(el).some((x) => AAF.sameFileName(x.name, coverFile.name));
       const rec = { what: "cover letter", file: coverFile, find, shown: () => [box, hold].some((el) => el.isConnected && names(el)) };
       giveFile(rec, input);
-      let ok = !!(await waitFor(() => showing(rec) || lost(rec) || (Date.now() - rec.at > 2000 && plain(rec)), 5000)) && !(lost(rec) && !showing(rec));
+      let ok = !!(await waitFor(() => showing(rec) || lost(rec) || (Date.now() - rec.at > 900 && plain(rec)), 5000)) && !(lost(rec) && !showing(rec));
       if (!ok) ok = !!(await giveAgain(rec));
       dbg(`cover letter: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
       return ok;
@@ -3137,7 +3143,7 @@
       }
       if (!again("cover letter") && (await uploadCover())) {
         AAF.countFill("cover letter");
-        await AAF.untilCancel(waitQuiet(formRoot()));
+        await AAF.untilCancel(waitQuiet(formRoot(), 300)); // nothing reads a cover letter into the form
       }
     }
     // Education runs AFTER the main pass (fillLate), well past the re-render that follows a resume upload, and its
@@ -3350,6 +3356,7 @@
       },
       setField: setFieldRaw,
       readOptions,
+      afterTyping: (f) => isCustom(f) && !!CS.afterTyping?.(f), // a menu with nothing in it until something is typed
       // A choice question's options with their controls (shared/mirror.js); a plain list has no controls of its own.
       choices: (f) => f.type === "checkgroup" ? choiceOptions(f.c, "checkbox") : f.type === "radio" ? (f.kind === "toggle" ? toggleOpts(f) : choiceOptions(f.c, "radio")) : f.type === "dropdown" && f.kind === "native" ? selectOptions(f.ctrl) : [],
       fillSections,

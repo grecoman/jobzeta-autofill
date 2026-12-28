@@ -82,12 +82,15 @@
     return !!stem && text.includes(stem);
   }
   // Lever parses the resume after the upload and prefills name / email / phone / company / location.
-  // Wait for it (up to 5 s) so the main pass sees the prefilled values instead of racing them.
+  // Wait for it (up to 5 s) so the main pass sees the prefilled values instead of racing them. Its answer can come back with
+  // nothing in it: then there's nothing to wait for.
   async function afterUpload() {
     const t0 = AAF.now();
     const filled = () => ["name", "email", "phone"].some((n) => document.querySelector(`input[name="${n}"]`)?.value.trim());
-    const ok = await AAF.waitFor(filled, 5000);
-    return `resume parse: ${ok ? `fields prefilled after ${AAF.now() - t0} ms` : "nothing prefilled within 5 s"}`;
+    const since = AAF.run?.files?.find((r) => r.what === "resume")?.now ?? performance.now();
+    const read = () => performance.getEntriesByType("resource").some((e) => /\/parseResume/i.test(e.name) && e.startTime >= since && e.responseEnd > 0 && performance.now() - e.responseEnd > 500);
+    await AAF.waitFor(() => filled() || read(), 5000);
+    return `resume parse: ${filled() ? "fields prefilled" : read() ? "read, nothing prefilled" : "nothing prefilled"} after ${AAF.now() - t0} ms`;
   }
 
   const jobMeta = () => ({ role: textOf(document.querySelector(".posting-headline h2, .posting-header h2")) });

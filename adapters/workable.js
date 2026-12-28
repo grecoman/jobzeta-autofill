@@ -183,7 +183,7 @@
   async function typeChecked(el, v, what) {
     await typeInto(el, v);
     if (calendarOpen()) key(el, "Escape"); // the month picker opens on focus; never used
-    await sleep(150);
+    await sleep(60);
     if (el.value === v) return true;
     dbg(`${what}: typed "${v}" but it shows "${el.value}"; typing it once more`);
     await typeInto(el, v);
@@ -435,13 +435,16 @@
   }
   async function afterUpload() {
     const now0 = AAF.now();
-    await waitFor(() => changedSince().length > 0, 3000);
+    // Nothing to wait for once the upload's own requests are answered and the form has been quiet for a second.
+    const since = AAF.run?.files?.find((r) => r.what === "resume")?.now ?? performance.now();
+    const quiet = () => { const ends = performance.getEntriesByType("resource").filter((e) => /fetch|xmlhttprequest/.test(e.initiatorType) && e.responseEnd > since).map((e) => e.responseEnd); return ends.length > 0 && performance.now() - Math.max(...ends) > 1000; };
+    await waitFor(() => changedSince().length > 0 || quiet(), 3000);
     const ch = changedSince();
     const now = snapshot();
     beforeVals = null;
     return ch.length
       ? `resume upload: ${ch.length} field${ch.length === 1 ? "" : "s"} changed after the upload (${ch.map((k) => `#${k}`).join(", ")}; first after ${AAF.now() - now0} ms); the fill compares them with your profile`
-      : `resume upload: no field changed within 3 s after the upload (${Object.keys(now).length} text fields checked)`;
+      : `resume upload: no field changed in the ${AAF.now() - now0} ms after the upload (${Object.keys(now).length} text fields checked)`;
   }
 
   // ----------------------------------------------------------- job posting (from the page only; no requests)
