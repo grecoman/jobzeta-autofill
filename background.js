@@ -224,6 +224,10 @@ const HANDLERS = {
     const r = await withTabs((t) => { const x = t[s.tab.id]; if (x?.review) x.frame = s.frameId; return x && { ...x }; });
     if (r?.review) chrome.tabs.sendMessage(r.site, { type: "SITE_FORM", jobId: r.jobId, form: msg.form }).catch(() => {});
   })(),
+  FORM_FILL: (msg, s) => void (async () => {
+    const r = await tabRecord(s.tab.id);
+    if (r?.review) chrome.tabs.sendMessage(r.site, { type: "SITE_FILL", jobId: r.jobId, fill: msg.fill }).catch(() => {});
+  })(),
   // From that page: an answer, a menu's choices, or the applicant's own Submit. A page loaded again takes its form over.
   SITE_ACT: (msg, s, send) => fromSite(s, send, async () => {
     const id = await withTabs((t) => { const k = Object.keys(t).filter((x) => t[x].jobId === msg.jobId && t[x].review && !t[x].start && !t[x].sent).sort((a, b) => t[b].at - t[a].at)[0]; if (k) t[k].site = s.tab.id; return k; });

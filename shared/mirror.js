@@ -158,6 +158,37 @@
     for (const f of fieldsNow(A).filter((f) => f.type === "dropdown" && f.kind !== "native" && f.c.dataset.wdaf === "needs" && !optionsOf.has(nameOf(f))).slice(0, 25)) AAF.keepOptions(f, await A.readOptions(f).catch(() => null));
     tell(A);
   };
+  // While it fills: each question as it's reached and each answer as it lands, so the wait on Jobzeta shows what's happening.
+  // It only reports; a problem here never touches the fill.
+  const ids = new WeakMap();
+  let nth = 0, total = 0;
+  const report = (m) => { if (on && AAF.alive()) chrome.runtime.sendMessage({ type: "FORM_FILL", fill: { run: AAF.run?.startedAt || 0, total, ...m } }).catch(() => {}); };
+  const plain = (f) => String(f.label || "").replace(/\s*[*✱]\s*$|\s*\((required|optional)\)\s*$/gi, "").trim().slice(0, 160);
+  const showable = (f) => SHOWN.has(f.type) && f.c?.dataset.wdaf !== "trap" && !LEAVE.test(`${f.label} ${f.desc || ""}`) && !AAF.isSensitive(f) && visible(f.c) && !!plain(f);
+  AAF.reached = (f, queue) => {
+    if (!on) return;
+    try {
+      total = queue.filter((x) => x.type && SHOWN.has(x.type)).length + (AAF.run?.files?.length || 0);
+      if (showable(f)) report({ now: plain(f) });
+    } catch {}
+  };
+  AAF.landed = (f) => {
+    if (!on) return;
+    try {
+      if (typeof f === "string") {
+        const file = (AAF.run?.files || []).find((r) => r.what === f);
+        if (file) report({ id: f, label: f === "resume" ? "Resume" : "Cover letter", value: file.file.name.slice(0, 160), file: true });
+        return;
+      }
+      const A = AAF.adapter;
+      if (!f?.type || !A || !showable(f)) return;
+      // The choice as it read in the menu: a phone's Country box shows "+1" once "United States +1" is picked.
+      const has = String(A.currentValue?.(f) || ""), said = f.picked && String(f.picked).includes(has) ? f.picked : has;
+      const value = (f.type === "checkbox" ? "Yes" : f.type === "checkgroup" ? valuesOf(A, f).join(", ") : String(said)).replace(/\s+/g, " ").trim().slice(0, 160);
+      if (!ids.has(f.c)) ids.set(f.c, "q" + nth++);
+      if (value) report({ id: ids.get(f.c), label: plain(f), value });
+    } catch {}
+  };
   AAF.mirrorOn = () => { on = true; AAF.fillBehind(true); };
 
   function plainSet(el, v) {

@@ -593,6 +593,7 @@
         }
         let f = queue[qi++];
         AAF.setStep(`Questions ${qi}/${queue.length}`);
+        AAF.reached?.(queue[qi - 1], queue);
         // Earlier fills (Country -> State) can re-render a field, detaching the container we captured.
         if (!f.c.isConnected) {
           f = scan().find((x) => x.key === f.key);

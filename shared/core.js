@@ -208,6 +208,7 @@
     AAF.run.kept.delete(k);
     AAF.run.filled.add(k);
     AAF.handled(f);
+    AAF.landed?.(f); // shown as it happens on the Jobzeta page (shared/mirror.js)
   };
   AAF.countKept = (f) => {
     const k = keyOf(f);

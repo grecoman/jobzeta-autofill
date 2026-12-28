@@ -87,7 +87,7 @@ $("send").onclick=()=>{if($("why").value)f.outerHTML="<h2>Your application has b
       if (press) await site.click("#go"); return until(async () => (await said("ACTED")).find((x) => x.id === id), 30000); };
     const shown = async (send) => until(async () => { const f = (await said("FORM")).filter((x) => x.jobId === "61").at(-1)?.form; return f?.send === send && f; }, 20000), find = (f, label) => f.fields.find((x) => x.label === label);
     const [p] = await Promise.all([c.waitForEvent("page"), ask({ type: "OPEN", review: true, id: "rv", jobId: "61", url, company: "Acme" })]); await p.waitForTimeout(500); await p.goto(url);
-    const one = await shown("next"); assert.deepEqual(find(one, "Email").values, ["sam@example.test"]); assert.equal(find(one, "Email").state, "done");
+    const one = await shown("next"); const live = (await said("FILL")).filter((x) => x.jobId === "61").map((x) => x.fill); assert.ok(live.some((x) => x.now === "Email") && live.some((x) => x.label === "Email" && x.value === "sam@example.test"), "each answer is shown as it lands"); assert.deepEqual(find(one, "Email").values, ["sam@example.test"]); assert.equal(find(one, "Email").state, "done");
     assert.equal((await act({ act: "set", key: find(one, "First name").key, values: ["Samuel"] })).ok, true); assert.equal(await p.inputValue("#fn"), "Samuel");
     assert.equal((await act({ act: "submit" })).ok, false, "nobody pressed Next"); assert.equal(await p.locator("#one").count(), 1);
     assert.equal((await act({ act: "submit" }, true)).ok, true); const two = await shown("submit"), why = find(two, "Why us?"); assert.deepEqual([why.state, why.required, why.type], ["needs", true, "textarea"]);
