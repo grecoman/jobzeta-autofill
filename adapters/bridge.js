@@ -7,6 +7,9 @@
   const { visible, click, key, typeInto, waitFor, sleep, norm } = AAF;
   const text = (el) => (el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
   const STATES = Object.fromEntries("AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|DC District of Columbia|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming".split("|").map((s) => [s.slice(0, 2), s.slice(3)]));
+  // JZ_SYSTEM: an employer's own address the applicant allowed, with this system behind it (background.js addScripts).
+  const OWN = globalThis.JZ_SYSTEM;
+  const isOn = (site) => (OWN ? site.name === OWN : site.host.test(location.hostname));
   const FIELDS = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=search]), select, textarea";
   const PLACEHOLDER = /^(please )?(select|choose|search|type)\b.{0,30}$|^((veuillez )?(s[ée]lectionner|choisir)|bitte (aus)?w[äa]hlen|ausw[äa]hlen|selecci[oó]n(ar|e)|elegir|selecteer|kies|selezion(a|are)|selecion(e|ar))(?![\p{L}]).{0,30}$|^[-–. ]*$/iu;
   // Never fields of ours: passwords (accounts are the applicant's to create), honeypots, cookie banners, captchas.
@@ -48,6 +51,8 @@
     // An application form, not a job search page: a resume input or an email box, plus another field.
     let formAt = ""; // where this page showed one: its later steps may have neither box (Paylocity's screening questions)
     const hasForm = () => {
+      // The posting itself has a job search and a "job alerts" email box, not a form.
+      if (OWN === "successfactors" && !/^\/talentcommunity\/apply\//.test(location.pathname)) return false;
       const at = location.host + location.pathname;
       if (firstStep()) return !!(formAt = at);
       return formAt === at && [...document.querySelectorAll(`${FIELDS}, [role="combobox"]`)].some((el) => visible(el) && usable(el) && !el.closest("header, nav, footer, [role=search]"));
@@ -234,7 +239,7 @@
     const adapter = AAF.makeFormAdapter({
       phone,
       name: site.name,
-      detect: () => site.host.test(location.hostname),
+      detect: () => isOn(site),
       formSel: "form",
       formRoot,
       hasForm,
@@ -263,5 +268,5 @@
     return adapter;
   }
 
-  for (const site of SITES) if (site.host.test(location.hostname)) AAF.adapters[site.name] = makeSite(site);
+  for (const site of SITES) if (isOn(site)) AAF.adapters[site.name] = makeSite(site);
 })();

@@ -34,6 +34,9 @@ account.
 - `alarms`: moves on when a form takes too long, so one page can't hold up the rest.
 - `notifications`: tells the applicant when a form in another tab needs their answer or is ready to check.
 - Host access, application sites: read the form's questions, fill them in, and press its Next or Submit when the applicant presses it on Jobzeta.
+- Optional host access (`https://*/*`, never asked for as a whole): some employers keep their application form on their own address.
+  When the applicant applies to one, the extension asks for that single site, from their click, and works there only in tabs
+  opened from Jobzeta.
 - Host access, jobzeta.com: get the applicant's details with their sign-in, show the open form's questions there
   for the applicant to answer, and mark a submitted job as applied.
 - Remote code: none.

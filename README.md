@@ -25,6 +25,10 @@ issue, or write to help@jobzeta.com. Please leave personal details out of issues
 SmartRecruiters, Teamtailor, Pinpoint, Dayforce and ADP. These have had little or no testing on real forms past sign-up, so
 expect more left to do, and please report what goes wrong.
 
+Some employers keep a SuccessFactors, Eightfold or Recruitee form on their own address (careers.example.com). When you
+apply to one from Jobzeta, Chrome asks whether Autofill may work on that one site. It runs there only in tabs opened from
+Jobzeta, and you can take the permission back in Chrome's extension settings.
+
 ## Your data
 Your details come from jobzeta.com when a fill starts and stay in the browser's memory until you close it; they're never
 written to disk. The extension talks to jobzeta.com only: no analytics, no ads. It sends the address of the page

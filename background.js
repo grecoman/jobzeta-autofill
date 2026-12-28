@@ -33,11 +33,33 @@ async function tellSite(jobId, state, extra = {}) {
   for (const t of await chrome.tabs.query({ url: `${JOBZETA.ORIGIN}/*` })) chrome.tabs.sendMessage(t.id, { type: "SITE_STATUS", jobId, state, ...extra }).catch(() => {});
 }
 const validJob = ({ jobId, url }) => /^\d{1,18}$/.test(jobId) && URL.canParse(url) && new URL(url).protocol === "https:";
+// ---- Employers that keep the form on their own address (jobs.acme.com). Chrome asks the applicant for that one site, from
+// their own press on Jobzeta; until then Autofill can't see it. Our scripts go only into tabs opened from Jobzeta.
+const OWN_SYSTEMS = new Set(["successfactors", "eightfold", "recruitee"]);
+const matchesPattern = (pattern, url) => new RegExp("^" + pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$").test(url || "");
+function ownSite({ url, system }) {
+  const u = OWN_SYSTEMS.has(system) && URL.canParse(url) ? new URL(url) : null;
+  return u?.protocol === "https:" && !u.port && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(u.hostname) && !chrome.runtime.getManifest().host_permissions.some((p) => matchesPattern(p, u.href)) ? u.hostname : "";
+}
+const access = (host) => ({ origins: [`https://${host}/*`] });
+// The site still to ask about for this job, or "".
+const toAllow = async (job) => { const host = ownSite(job); return host && !(await chrome.permissions.contains(access(host))) ? host : ""; };
+async function addScripts(tabId) {
+  const system = (await tabRecord(tabId))?.system, tab = system && (await chrome.tabs.get(tabId).catch(() => null));
+  // Its address shows only where the applicant allowed it.
+  if (!tab?.url || !ownSite({ url: tab.url, system }) || (await toAllow({ url: tab.url, system }))) return;
+  if (await chrome.tabs.sendMessage(tabId, { type: "PING" }).catch(() => null)) return;
+  const target = { tabId }, { js } = chrome.runtime.getManifest().content_scripts.find((c) => c.js.includes("adapters/bridge.js"));
+  if (system === "eightfold") await chrome.scripting.executeScript({ target, world: "MAIN", files: ["shared/opens-here.js"] });
+  await chrome.scripting.executeScript({ target, func: (s) => { globalThis.JZ_SYSTEM = s; }, args: [system] });
+  await chrome.scripting.executeScript({ target, files: js });
+}
 // How long a page gets to show its form, then how long the fill gets.
 const FORM_MIN = 0.5, FILL_MIN = 2;
 async function openForm(t, job, tab, more = {}) {
-  const made = await chrome.tabs.create({ url: JZ_HOSTS.formUrl(job.url), ...tab }).catch(() => chrome.tabs.create({ url: JZ_HOSTS.formUrl(job.url), active: !!tab.active }));
-  t[made.id] = { jobId: job.jobId, company: job.company, start: true, at: Date.now(), page: JZ_HOSTS.jobKey(job.url), ...more };
+  const system = ownSite(job) ? job.system : undefined, url = JZ_HOSTS.formUrl(job.url, system);
+  const made = await chrome.tabs.create({ url, ...tab }).catch(() => chrome.tabs.create({ url, active: !!tab.active }));
+  t[made.id] = { jobId: job.jobId, company: job.company, ...(system && { system }), start: true, at: Date.now(), page: JZ_HOSTS.jobKey(job.url), ...more };
   await chrome.alarms.create(`form:${made.id}`, { delayInMinutes: FORM_MIN });
   return made;
 }
@@ -45,6 +67,8 @@ async function openForm(t, job, tab, more = {}) {
 // which shows the form's questions itself (shared/mirror.js) and never loses the applicant to another tab.
 async function openFromSite(job, sender) {
   if (!validJob(job)) return { ok: false, error: "This job has no application link we can open." };
+  const allow = await toAllow(job);
+  if (allow) { await tellSite(job.jobId, "unsupported", { allow }); return { ok: true, ...(job.review && { review: true }) }; }
   if (job.review) {
     // Started afresh: the tab from an earlier try would be a second form for the same job.
     const old = await withTabs((t) => { const ids = Object.keys(t).filter((id) => t[id].jobId === job.jobId && t[id].review); for (const id of ids) delete t[id]; return ids; });
@@ -57,8 +81,9 @@ async function openFromSite(job, sender) {
 }
 // Several saved roles: one background tab after another, never taking the applicant away from their page.
 async function openAll(jobs, sender) {
-  const good = jobs.filter(validJob);
-  if (!good.length) return { ok: false, error: "These jobs have no application links we can open." };
+  const ask = new Map(await Promise.all(jobs.filter(validJob).map(async (j) => [j.jobId, await toAllow(j)])));
+  const good = jobs.filter((j) => validJob(j) && !ask.get(j.jobId));
+  if (!good.length && ![...ask.values()].some(Boolean)) return { ok: false, error: "These jobs have no application links we can open." };
   const open = await withTabs((t, box) => {
     const known = Object.values(t).filter((r) => r.jobId && !r.start && r.last);
     box.list ??= { jobs: [], tabId: null, done: [], needs: 0, windowId: sender.tab.windowId, index: sender.tab.index };
@@ -69,6 +94,7 @@ async function openAll(jobs, sender) {
   });
   (async () => {
     for (const j of jobs) if (!validJob(j)) await tellSite(j.jobId, "unsupported");
+    for (const [jobId, allow] of ask) if (allow) await tellSite(jobId, "unsupported", { allow });
     for (const { jobId, last: { state, ...extra } } of open) await tellSite(jobId, state, extra);
     await listNext();
   })();
@@ -110,7 +136,9 @@ const formClosed = (tabId) => formStuck(tabId, "unsupported", ": this posting lo
 const notOurs = (tabId, r) => (r.page.startsWith("greenhouse/") ? formClosed(tabId) : formStuck(tabId, "unsupported", ": this one is yours to fill in", "Autofill can't fill this site yet. Your resume and answers are on Jobzeta."));
 // Known a few seconds after the page has loaded, rather than when the time is up.
 chrome.tabs.onUpdated.addListener((tabId, { status }) => {
-  if (status === "complete") setTimeout(async () => {
+  if (status !== "complete") return;
+  addScripts(tabId).catch(() => {});
+  setTimeout(async () => {
     const r = await tabRecord(tabId);
     if (!r?.start || r.seen || Date.now() - r.at < 6000 || (await chrome.tabs.get(tabId).catch(() => null))?.status !== "complete") return;
     if (await chrome.alarms.clear(`form:${tabId}`)) await notOurs(tabId, r);
@@ -232,6 +260,17 @@ const HANDLERS = {
     return { marked };
   })(), send, { marked: false }),
   SITE_OPEN: (msg, s, send) => fromSite(s, send, () => openFromSite(msg, s)),
+  // Asked right here, with nothing awaited first: Chrome shows its question only while the press is fresh.
+  SITE_ALLOW: (msg, s, send) => fromSite(s, send, () => {
+    const host = validJob(msg) && ownSite(msg);
+    if (!host) return openFromSite(msg, s);
+    return chrome.permissions.request(access(host)).then(async (yes) => {
+      if (!yes) return { ok: false, error: "Chrome wasn't given your OK." };
+      const r = await openFromSite(msg, s);
+      if (r.ok) await tellSite(msg.jobId, "filling");
+      return r;
+    });
+  }),
   SITE_OPEN_ALL: (msg, s, send) => fromSite(s, send, () => openAll(msg.jobs, s)),
   // The form as it stands, to the Jobzeta page it was opened from and no other.
   FORM_STATE: (msg, s) => void (async () => {
@@ -293,7 +332,6 @@ async function fillTab(tabId) {
   badge(tabId, res);
   return res;
 }
-const matchesPattern = (pattern, url) => new RegExp("^" + pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$").test(url || "");
 async function fillTabInner(tabId) {
   if (!(await chrome.tabs.sendMessage(tabId, { type: "PING" }).catch(() => null))) {
     // The tab was open before the extension: load its scripts now.

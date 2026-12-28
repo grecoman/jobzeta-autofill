@@ -119,7 +119,16 @@
   const PLAINER = /manually|without|guest/; // of several, the way in that needs no account
   const ACCOUNTS = new Set(["icims", "successfactors", "ukg", "adp"]);
   function pressApply() {
-    if (ACCOUNTS.has(A.name) || !AAF.alive()) return false;
+    if (!AAF.alive()) return false;
+    // A SuccessFactors posting on the employer's own address: its Apply is a menu (LinkedIn, or this link).
+    const sf = globalThis.JZ_SYSTEM === "successfactors" && !/^\/talentcommunity\//.test(location.pathname) && document.querySelector('a[href*="/talentcommunity/apply/"]');
+    if (sf && sf.host === location.host) {
+      dbg("opening the form: the posting's Apply link");
+      tell("LED");
+      location.assign(sf.href);
+      return true;
+    }
+    if (ACCOUNTS.has(A.name)) return false;
     // Eightfold's "You are navigating away" page: its only link is the employer's own form.
     if (A.name === "eightfold" && location.pathname === "/r") {
       const on = [...document.querySelectorAll('a[href^="https:"]')].find((x) => x.host !== location.host && x.textContent.trim().startsWith("https://"));

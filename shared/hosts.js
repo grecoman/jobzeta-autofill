@@ -15,8 +15,9 @@
     [/^ats\.rippling\.com$/, /^\/(?:[a-z]{2}-[a-z]{2}\/)?[^/]+\/jobs\/([0-9a-f-]{30,})/i, (m) => m[0] + "/apply"],
   ];
   const find = (u) => { for (const [host, path, form] of SITES) { const m = host.test(u.hostname) && u.pathname.match(path); if (m) return { id: m[1].toLowerCase(), form: form(m) }; } return null; };
-  function formUrl(raw) {
-    const u = parse(raw), s = u && find(u);
+  // `system`: the hiring system behind an employer's own address (jobs.acme.com), where the host says nothing.
+  function formUrl(raw, system) {
+    const u = parse(raw), s = u && (find(u) || (system === "recruitee" && /^\/(?:[a-z]{2}\/)?o\/[^/]+\/?$/i.test(u.pathname) && { form: u.pathname.replace(/\/$/, "") + "/c/new" }));
     if (!s) return raw;
     u.pathname = s.form;
     return u.href;
@@ -35,7 +36,10 @@
     if (moved) return `${u.hostname}/${moved.toLowerCase()}`;
     const icims = /\.icims\.com$/.test(u.hostname) && u.pathname.match(/\/jobs\/(\d+)/)?.[1];
     if (icims) return `${u.hostname}/${icims}`;
-    return u.hostname + u.pathname.replace(/\/(apply|application|confirmation|thanks|thank-you)(\/.*)?$/i, "").replace(/\/+$/, "").toLowerCase();
+    // Eightfold and SuccessFactors on an employer's own address.
+    const own = u.pathname.match(/^\/careers\/job\/(\d+)/)?.[1] || (/^\/careers\/apply\b/.test(u.pathname) && u.searchParams.get("pid")) || u.pathname.match(/^\/talentcommunity\/apply\/(\d+)/)?.[1] || u.pathname.match(/^\/job\/[^/]+\/(\d{6,})\/?$/)?.[1];
+    if (own) return `${u.hostname}/${own}`;
+    return u.hostname + u.pathname.replace(/\/(apply|application|confirmation|thanks|thank-you|c\/new)(\/.*)?$/i, "").replace(/\/+$/, "").toLowerCase();
   }
   const thanksPage = (raw) => { const u = parse(raw); return !!u && ((/lever\.co$/.test(u.hostname) && /\/thanks\/?$/.test(u.pathname)) || (/greenhouse\.io$/.test(u.hostname) && /\/confirmation\/?$/.test(u.pathname))); };
 

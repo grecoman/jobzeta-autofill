@@ -804,6 +804,7 @@
   "FIELD Zipcode = \"10001\" mark=-",
   "FIELD How did you hear about us? (LinkedIn, referral, etc.) = \"Job board\" mark=review",
   "FIELD How did you hear about us? If you were referred, who referre = \"\" mark=-",
+  "FIELD Have you worked for a company that has supplied contract lab = \"\" mark=needs",
   "FIELD Nom complet = \"Test Applicant\" mark=-",
   "FIELD Vorname = \"Test\" mark=-",
   "FIELD Téléphone = \"6465550100\" mark=-",

@@ -17,6 +17,12 @@ test("a posting that moves between a site's own addresses", () => {
   assert.equal(k(o + "AcmeRetail/job/12345"), k(o + "AcmeInc/job/12345/apply/email")); assert.notEqual(k(o + "AcmeInc/job/12345"), k(o + "AcmeInc/job/12346"));
   assert.equal(k("https://acme.eightfold.ai/careers/job/99"), k("https://acme.eightfold.ai/careers/apply?pid=99")); assert.notEqual(k("https://acme.eightfold.ai/careers/job/99"), k("https://acme.eightfold.ai/careers/job/98"));
 });
+test("a form on the employer's own address", () => {
+  const k = H.jobKey;
+  assert.equal(H.formUrl("https://jobs.acme.test/o/analyst", "recruitee"), "https://jobs.acme.test/o/analyst/c/new"); assert.equal(H.formUrl("https://jobs.acme.test/o/analyst"), "https://jobs.acme.test/o/analyst"); assert.equal(k("https://jobs.acme.test/o/analyst"), k("https://jobs.acme.test/o/analyst/c/new"));
+  assert.equal(k("https://careers.acme.test/careers/job/99"), k("https://careers.acme.test/careers/apply?pid=99")); assert.notEqual(k("https://careers.acme.test/careers/job/99"), k("https://careers.acme.test/careers/apply?pid=98"));
+  assert.equal(k("https://careers.acme.test/job/Omaha-Analyst-NE/1459917500/"), k("https://careers.acme.test/talentcommunity/apply/1459917500/?locale=en_US")); assert.notEqual(k("https://careers.acme.test/job/a/1459917500/"), k("https://careers.acme.test/job/a/1459917501/"));
+});
 test("only a sentence that says it went through", () => {
   for (const yes of ["Thank you for applying!", "Your application has been submitted.", "We've received your application", "You have successfully applied"]) assert.ok(H.confirmText(yes), yes);
   for (const no of ["Submit your application", "Once your application is submitted, we'll email you", "Your application could not be submitted", "You have already applied to this job", "If you have submitted an application before, sign in", "Application submitted"]) assert.equal(H.confirmText(no), "", no);

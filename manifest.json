@@ -57,6 +57,9 @@
     "https://recruiting.adp.com/*",
     "https://jobzeta.com/*"
   ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },

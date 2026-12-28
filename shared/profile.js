@@ -2221,7 +2221,7 @@
     if (/^(full |legal )?name$|^your name$/.test(L)) return `${p.firstName || ""} ${p.lastName || ""}`.trim();
     if (SC(/e ?mail/)) return p.email;
     const EMPLOYER_LIST = /\b(name|list|mention|enter|provide|share|write)\b.{0,30}\b(employers|companies|organi[sz]ations)\b|\b(companies|employers|organi[sz]ations) (that )?you (have |ve )?(worked|been employed) (for|at|with)\b|\b(employers|companies) (till|to|until) date\b|^(your )?(previous|past|prior|former|all) (employers|companies)$/;
-    if (["text", "textarea"].includes(f.type) && EMPLOYER_LIST.test(L) && !/\b(how many|number of|count of)\b/.test(L) && !/\b(current|present|most recent)( or most recent)? (employer|company|organi[sz]ation)\b/.test(L) && L.length <= 200) {
+    if (["text", "textarea"].includes(f.type) && EMPLOYER_LIST.test(L) && !/\b(how many|number of|count of)\b|\b(contingent|contract|temporary) (labou?r|workers?|staff)\b/.test(L) && !/\b(current|present|most recent)( or most recent)? (employer|company|organi[sz]ation)\b/.test(L) && L.length <= 200) {
       const names = [];
       for (const { x } of experiencesByRecency(p)) {
         const c = String(x.company || "").trim();
