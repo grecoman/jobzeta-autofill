@@ -157,6 +157,16 @@
       .replace(/[^a-z0-9+#]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
+  // The everyday labels of forms in other languages, so the same rules fill them. Whole labels only.
+  const WORDS = Object.fromEntries(Object.entries({
+    "Full name": "nom complet|nom et prenom|prenom et nom|vor und nachname|vollstandiger name|nombre completo|nombre y apellidos|volledige naam|nome completo|nome e cognome",
+    "First name": "prenom|vorname|nombre|voornaam|nome", "Last name": "nom|nom de famille|nachname|familienname|apellido|apellidos|achternaam|cognome|sobrenome",
+    Email: "adresse e mail|adresse email|adresse electronique|courriel|e mail adresse|email adresse|correo electronico|correo|e mailadres|indirizzo email",
+    Phone: "telephone|numero de telephone|telefon|telefonnummer|handynummer|telefono|numero de telefono|telefoonnummer|telefone|numero di telefono",
+    Country: "pays|land|pais|paese", City: "ville|stadt|wohnort|ciudad|stad|woonplaats|cidade|citta", "Postal code": "code postal|postleitzahl|plz|codigo postal|cep|cap",
+    Address: "adresse|anschrift|direccion|adres|endereco|indirizzo", Location: "localisation|standort|ubicacion|locatie|localizacao|localita", "Cover letter": "lettre de motivation|anschreiben|carta de presentacion|motivatiebrief|carta de apresentacao|lettera di presentazione",
+  }).flatMap(([en, list]) => list.split("|").map((x) => [x, en])));
+  const inEnglish = (label) => WORDS[String(label || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()] || label;
   const visible = (el) => !!el && el.getClientRects().length > 0;
   // A field's container markup for the log (a field with no question label: the page's structure shows which branch
   // the label lookup took), svg paths and long attribute values shortened.
@@ -166,10 +176,11 @@
 
   async function waitFor(fn, timeout = 3000, step = 100) {
     const end = now() + timeout;
-    while (now() < end) {
+    // Most changes come at once: looked for closely at first, then every `step`.
+    for (let i = 0; now() < end; i++) {
       const v = fn();
       if (v) return v;
-      await sleep(step);
+      await sleep(i < 8 ? Math.min(step, 25) : step);
     }
     return null;
   }
@@ -208,6 +219,7 @@
     AAF.run.kept.delete(k);
     AAF.run.filled.add(k);
     AAF.handled(f);
+    AAF.landed?.(f); // shown as it happens on the Jobzeta page (shared/mirror.js)
   };
   AAF.countKept = (f) => {
     const k = keyOf(f);
@@ -234,6 +246,7 @@
       sessionStorage.setItem(OURS, JSON.stringify(all));
     } catch {}
   };
+  AAF.dropOurs = (f) => { try { const all = oursAll(); delete all[oursKey(f)]; sessionStorage.setItem(OURS, JSON.stringify(all)); } catch {} };
   // The record for this field when it still shows what we wrote, else null.
   AAF.ours = (f) => {
     const r = oursAll()[oursKey(f)];
@@ -388,5 +401,5 @@
     });
     return Promise.race([promise, stop]).finally(() => clearInterval(iv));
   }
-  Object.assign(AAF, { cancel, Cancelled, checkStop, untilCancel, now, delay, focusStep, focused, fillClock, alive, scriptsAt, settleLeft, settled, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
+  Object.assign(AAF, { cancel, Cancelled, checkStop, untilCancel, now, delay, focusStep, focused, fillClock, alive, scriptsAt, settleLeft, settled, buildLine, DEBUG, dbg, show, sleep, inEnglish, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
 })();

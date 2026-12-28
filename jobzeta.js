@@ -75,7 +75,7 @@
       education: education.map((x) => ({ x, major: majorOf(x.degree, x.field) })).map(({ x, major }) => ({ school: x.school, schoolAliases: "", schoolSearch: x.school, degreeOptions: degreeSteps(x.degree), field: major, fieldFallbacks: majorFallbacks(major, x.degree), inProgress: !!x.inProgress, gpa: ed.gpa || "", startMonth: x.start.month, startYear: x.start.year, endMonth: x.end.month, endYear: x.end.year })),
       expectedGraduation: "", coverText: ctx.coverLetter?.text || "",
       applicationLocation: a.city ? { search: a.city, matches: [us && [a.city, abbr, "USA"], [a.city, state, us ? "United States" : country], [a.city, abbr]].filter(Boolean).map((x) => x.filter(Boolean).join(", ")).join(" | ") } : { search: "", matches: "" },
-      answers: { highestCompleted: highestCompleted(education.map((x) => ({ degree: x.degree, done: finished(x, now) }))), workAuth: yes(w.authorized), sponsorship: yes(w.needsSponsorship), over18: yes(w.over18), relocate: yes(w.willingToRelocate), citizen: status ? (status === "citizen" ? "Yes" : "No") : yes(w.usCitizen), citizenshipStatus: status, usPerson: usPerson(status), clearance: CLEARED[w.clearance] || "", clearanceLevel: w.clearance || "", shifts: w.shifts || [], essentialFunctions: yes(w.essentialFunctions), homeState: state, homeUS: a.country ? us : undefined, travel: "", restrictions: w.nonCompete === "no" ? "None" : "", sms: yes(w.textConsent), previousEmployers: (ctx.experience || []).map((x) => x.company).filter(Boolean).join(","), earliestStart: startDate(w.startAvailability, now), noticePeriod: w.noticePeriod || "", pay: pay.amount ? { min: pay.amount, max: pay.max || null, period: pay.period || "year", currency: pay.currency || "USD" } : null, officeMetro: a.city || "" },
+      answers: { highestCompleted: highestCompleted(education.map((x) => ({ degree: x.degree, done: finished(x, now) }))), workAuth: yes(w.authorized), sponsorship: yes(w.needsSponsorship), over18: yes(w.over18), relocate: yes(w.willingToRelocate), citizen: status ? (status === "citizen" ? "Yes" : "No") : yes(w.usCitizen), citizenshipStatus: status, usPerson: usPerson(status), clearance: CLEARED[w.clearance] || "", clearanceLevel: w.clearance || "", shifts: w.shifts || [], essentialFunctions: yes(w.essentialFunctions), homeState: state, homeUS: a.country ? us : undefined, travel: "", restrictions: w.nonCompete === "no" ? "None" : "", sms: yes(w.textConsent), previousEmployers: (ctx.experience || []).map((x) => x.company).filter(Boolean).join(","), earliestStart: startDate(w.startAvailability, now), noticePeriod: w.noticePeriod || (/^\d{1,2} (day|week|month)s?$|^immediately$/i.test(String(w.startAvailability || "").trim()) ? w.startAvailability.trim() : ""), pay: pay.amount ? { min: pay.amount, max: pay.max || null, period: pay.period || "year", currency: pay.currency || "USD" } : null, officeMetro: a.city || "" },
       eeo: { gender: eeo(e.gender), hispanic: e.race === "Hispanic or Latino" && eeo(e.hispanicLatino) === DECLINE ? "Yes" : eeo(e.hispanicLatino), race: eeo(e.race), veteran: eeo(e.veteran), disability: eeo(e.disability) },
     };
     return { profile, resumeFile: pdf(ctx.resume), coverFile: pdf(ctx.coverLetter) };
@@ -106,6 +106,16 @@
     return { ok: true, job: ctx.job, tailored: !!ctx.resume?.tailored, resume: !!ctx.resume, gaps: gaps(stored.profile) };
   }
 
+  // The questions still blank, for the ones Jobzeta can work out from the applicant's details. { answers } or null.
+  async function answers(jobId, questions, stop) {
+    const r = await fetch(`${ORIGIN}/api/extension/answers`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ questions, ...(jobId && { jobId: String(jobId) }) }), signal: AbortSignal.any([AbortSignal.timeout(25000), stop].filter(Boolean)) }).catch(() => null);
+    const x = r?.ok ? await r.json().catch(() => null) : null;
+    return Array.isArray(x?.answers) ? { answers: x.answers } : null;
+  }
+
+  // Answers the applicant gave themselves, for the next form that asks the same. Lost when Jobzeta can't be reached.
+  const remember = (jobId, answers) => (jobId ? fetch(`${ORIGIN}/api/extension/remember`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ jobId: String(jobId), answers }), signal: AbortSignal.timeout(15000) }).then(() => {}, () => {}) : undefined);
+
   // The applicant submitted this job's form: mark it applied. Only the job's id is sent. Kept and sent later when Jobzeta
   // can't be reached; without an id, just sends what was kept.
   async function applied(jobId) {
@@ -121,5 +131,5 @@
     return !!jobId && !left.includes(String(jobId));
   }
 
-  globalThis.JOBZETA = { ORIGIN, toStored, sync, applied, startDate, gaps };
+  globalThis.JOBZETA = { ORIGIN, toStored, sync, answers, remember, applied, startDate, gaps };
 })();

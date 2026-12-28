@@ -41,11 +41,13 @@
 
   // ----------------------------------------------------------- custom questions we know, and the ones we don't
   const QA = '[data-ui^="QA_"]';
+  // A menu: a box that can't be typed in, whose choices open in a listbox it names.
+  const SELECT = '[data-ui^="QA_"][data-input-type="select"]';
   const TEXTLIKE = ["text", "email", "url", "tel", "number", ""];
   // Anything else (select, checkbox, date, file, combobox, ...) is not guessed at.
   function knownQA(el) {
     if (el.tagName === "INPUT") return TEXTLIKE.includes((el.getAttribute("type") || "").toLowerCase());
-    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "TEXTAREA" || el.matches(SELECT)) return true;
     if (el.matches('fieldset[role="radiogroup"], [role="radiogroup"]')) {
       const inputs = [...el.querySelectorAll("input, select, textarea, [role='combobox']")];
       return inputs.length > 0 && inputs.every((i) => i.type === "radio") && !!el.querySelector('[role="radio"]');
@@ -55,7 +57,8 @@
   const unknownQA = (root = formRoot()) => [...(root?.querySelectorAll(QA) || [])].filter((el) => !el.parentElement?.closest(QA) && !knownQA(el));
   // Controls inside an unknown widget never become fields (shared/form.js ignoreSel).
   const UNKNOWN_CTRL = [
-    `${QA}:not(input):not(textarea):not([role="radiogroup"]) :is(input, select, textarea)`,
+    `${QA}:not(input):not(textarea):not([role="radiogroup"]):not([data-input-type="select"]) :is(input, select, textarea)`,
+    `${SELECT} input:not([role="combobox"])`,
     `select${QA}`,
     `input${QA}:is([type="checkbox"], [type="radio"], [type="date"], [type="file"], [type="datetime-local"], [type="month"], [type="time"], [role="combobox"])`,
     `${QA}[role="radiogroup"] :is(select, textarea, input:not([type="radio"]))`,
@@ -183,7 +186,7 @@
   async function typeChecked(el, v, what) {
     await typeInto(el, v);
     if (calendarOpen()) key(el, "Escape"); // the month picker opens on focus; never used
-    await sleep(150);
+    await sleep(60);
     if (el.value === v) return true;
     dbg(`${what}: typed "${v}" but it shows "${el.value}"; typing it once more`);
     await typeInto(el, v);
@@ -435,13 +438,16 @@
   }
   async function afterUpload() {
     const now0 = AAF.now();
-    await waitFor(() => changedSince().length > 0, 3000);
+    // Nothing to wait for once the upload's own requests are answered and the form has been quiet for a second.
+    const since = AAF.run?.files?.find((r) => r.what === "resume")?.now ?? performance.now();
+    const quiet = () => { const ends = performance.getEntriesByType("resource").filter((e) => /fetch|xmlhttprequest/.test(e.initiatorType) && e.responseEnd > since).map((e) => e.responseEnd); return ends.length > 0 && performance.now() - Math.max(...ends) > 1000; };
+    await waitFor(() => changedSince().length > 0 || quiet(), 3000);
     const ch = changedSince();
     const now = snapshot();
     beforeVals = null;
     return ch.length
       ? `resume upload: ${ch.length} field${ch.length === 1 ? "" : "s"} changed after the upload (${ch.map((k) => `#${k}`).join(", ")}; first after ${AAF.now() - now0} ms); the fill compares them with your profile`
-      : `resume upload: no field changed within 3 s after the upload (${Object.keys(now).length} text fields checked)`;
+      : `resume upload: no field changed in the ${AAF.now() - now0} ms after the upload (${Object.keys(now).length} text fields checked)`;
   }
 
   // ----------------------------------------------------------- job posting (from the page only; no requests)
@@ -507,8 +513,33 @@
     return { role: h ? text(h) : "" };
   };
 
+  const listOf = (f) => document.getElementById(f.ctrl.getAttribute("aria-controls") || f.ctrl.getAttribute("aria-owns") || "");
+  const rowsOf = (f) => [...(listOf(f)?.querySelectorAll('[role="option"]') || [])].filter(visible).map((el) => ({ el, text: text(el) })).filter((o) => o.text);
+  const menuOf = (f) => (rowsOf(f).length ? listOf(f) : null);
+  const customSelect = {
+    match: (el) => el.matches(`${SELECT} input[role="combobox"]`),
+    controls: () => [],
+    searchable: (f) => !f.ctrl.readOnly,
+    menu: menuOf,
+    options: rowsOf,
+    async open(f) {
+      if (menuOf(f)) return menuOf(f);
+      f.ctrl.focus();
+      click(f.ctrl);
+      if (!(await waitFor(() => menuOf(f), 1000))) { key(f.ctrl, "ArrowDown"); await waitFor(() => menuOf(f), 1000); }
+      return menuOf(f);
+    },
+    async search() {},
+    value: (f) => (f.ctrl.value || "").trim(),
+    async close(f) {
+      if (!f || !menuOf(f)) return;
+      key(f.ctrl, "Escape");
+      await waitFor(() => !menuOf(f), 500);
+    },
+  };
   const A = AAF.makeFormAdapter({
     name: "workable",
+    customSelect,
     detect: () => location.hostname === "apply.workable.com",
     formSel: FORM,
     formRoot,

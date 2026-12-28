@@ -94,44 +94,142 @@
     }
     showButton(A.isFormPage(), A.buttonSpot?.());
     progress.keep();
-    startWhenReady();
+    if (!waiting) startWhenReady();
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
   // shows its form only after you press its own Apply button says so; that button is yours to press.
-  let waiting = null, asked = false, hinted = false, pressed = 0;
+  let waiting = null, asked = false, hinted = false, pressed = 0, signIn = false, passed = 0;
   const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
-  if (AAF.alive()) tell("WAITING").then((r) => (waiting = r?.waiting ? Date.now() : 0));
+  if (AAF.alive()) tell("WAITING").then((r) => {
+    if (r?.waiting) return void waitForForm();
+    waiting = 0;
+    // A later step can be a single yes / no question, with nothing else to tell it's a form by.
+    AAF.laterStep = !!(r?.next || r?.review);
+    if (r?.next) return void newStep(r);
+    // A form Jobzeta shows, on a page that loaded again (the site sent it back).
+    if (r?.review) backAgain(Date.now() + 20000);
+  });
+  // Someone is waiting for this one: looked at more often than once a second. A sign-in can take a while.
+  async function waitForForm() {
+    waiting = Date.now();
+    asked = false;
+    while (!asked && waiting && AAF.alive() && Date.now() - waiting < 60 * 60000) { startWhenReady(); await AAF.delay(Date.now() - waiting < 60000 ? 200 : 1000); }
+  }
+  // The page after the applicant's Next: a new step is filled, a sign-in waited out, the same questions sent back only shown.
+  async function newStep(r) {
+    const old = new Set(String(r.from || "").split("|"));
+    let last = "";
+    for (const until = Date.now() + 30000; Date.now() < until && AAF.alive(); await AAF.delay(300)) {
+      if (signInPage()) return signInAgain();
+      if (globalThis.JZ_HOSTS.confirmText((document.body?.innerText || "").slice(0, 3000), { short: true })) return; // sent
+      if (!A.isFormPage() || A.passiveFrame?.() || !AAF.settled(5000)) continue;
+      const now = stepNow();
+      if (!now || now !== last) { last = now; continue; }
+      const list = now.split("|");
+      if (list.filter((x) => old.has(x)).length * 2 > list.length) break;
+      if (!(await tell("NEXT_READY"))?.go) return;
+      dbg("the next step of the form, on a page of its own: filling it too");
+      AAF.fillBehind(r.behind);
+      if (r.review) AAF.mirrorOn?.();
+      await fillPage({ nextStep: true }).catch(() => {});
+      if (r.review) await AAF.mirrorNow?.(A);
+      else AAF.fillBehind(false);
+      return;
+    }
+    if (r.review) backAgain(Date.now() + 5000);
+  }
+  async function signInAgain() {
+    if (!(await tell("REARM"))?.ok) return;
+    AAF.fillBehind(false);
+    signIn = hinted = true;
+    pressed = 3;
+    void waitForForm();
+  }
+  function backAgain(until) {
+    if (!AAF.alive() || Date.now() > until) return;
+    if (!A.isFormPage() || !AAF.settled(5000)) return void setTimeout(() => backAgain(until), 700);
+    AAF.mirrorOn?.();
+    AAF.mirrorNow?.(A);
+  }
   // The posting's own "Apply" button, which only opens the form: pressed for the applicant, who asked for exactly that on
-  // Jobzeta. Never on sites where it leads to making an account, and never "Apply with LinkedIn / Indeed".
-  const APPLY_TEXT = /^(apply|apply now|apply here|apply online|apply for (this )?(job|position|role|opening)( online)?|apply to (this )?(job|position|role)|start (your )?application|apply manually|i m interested)$/;
+  // Jobzeta. Never "Create account" or "Sign in", and never "Apply with LinkedIn / Indeed".
+  const APPLY_TEXT = /^(apply|apply now|apply here|apply online|apply for (this )?(job|position|role|opening)( online)?|apply to (this )?(job|position|role)|start (your )?application|apply manually|apply without (an )?account|(apply|continue) as (a )?guest|i ?m interested)$/;
+  const PLAINER = /manually|without|guest/; // of several, the way in that needs no account
+  // Systems that ask for an account first. Their Apply leads to it; the account itself is always the applicant's to make.
   const ACCOUNTS = new Set(["workday", "icims", "successfactors", "ukg", "adp"]);
+  function applyButton() {
+    const said = (el) => norm(el.innerText || el.getAttribute("aria-label") || "");
+    const all = [...document.querySelectorAll('a[href], button, [role="button"]')].filter((el) => AAF.visible(el) && !el.disabled && !AAF.isOwnUI?.(el) && !el.closest("form") && APPLY_TEXT.test(said(el)));
+    return all.find((el) => PLAINER.test(said(el))) || all[0];
+  }
   function pressApply() {
-    if (ACCOUNTS.has(A.name) || !AAF.alive()) return false;
-    const b = [...document.querySelectorAll('a[href], button, [role="button"]')].find((el) => AAF.visible(el) && !el.disabled && !AAF.isOwnUI?.(el) && !el.closest("form") && APPLY_TEXT.test(norm(el.innerText || el.getAttribute("aria-label") || "")));
+    if (!AAF.alive()) return false;
+    // A SuccessFactors posting on the employer's own address: its Apply is a menu (LinkedIn, or this link).
+    const sf = globalThis.JZ_SYSTEM === "successfactors" && !/^\/talentcommunity\//.test(location.pathname) && document.querySelector('a[href*="/talentcommunity/apply/"]');
+    if (sf && sf.host === location.host) {
+      dbg("opening the form: the posting's Apply link");
+      tell("LED");
+      location.assign(sf.href);
+      return true;
+    }
+    // Eightfold's "You are navigating away" page: its only link is the employer's own form.
+    if (A.name === "eightfold" && location.pathname === "/r") {
+      const on = [...document.querySelectorAll('a[href^="https:"]')].find((x) => x.host !== location.host && x.textContent.trim().startsWith("https://"));
+      if (on) location.assign(on.href);
+      return !!on;
+    }
+    const b = applyButton();
     if (!b) return false;
+    tell("LED"); // the page it leads to is still this job's, whatever its address
     dbg(`opening the form: "${(b.innerText || "").trim().slice(0, 40)}"`);
+    // Eightfold's button opens a window by script: here instead (shared/opens-here.js).
+    document.documentElement.dataset.jzOpening = "1";
+    setTimeout(() => delete document.documentElement.dataset.jzOpening, 2000);
     // A link that would open another tab opens here, so this stays the tab being filled.
     if (b.tagName === "A" && b.target === "_blank" && /^https:/.test(b.href)) location.assign(b.href);
     else b.click();
     return true;
   }
+  // Workday's first step is only "Create Account / Sign In": the form is what comes after it.
+  const boxesNow = () => [...document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea")].filter(AAF.visible);
+  // Any site's sign-in, new account or new password page: passwords and a few boxes, and no resume to attach.
+  function signInPage() {
+    if (A.name === "workday" && [...document.querySelectorAll('[data-automation-id="signInContent"], [data-automation-id="signInFormo"]')].some(AAF.visible)) return true;
+    const boxes = boxesNow();
+    return boxes.some((x) => x.type === "password") && !document.querySelector('input[type="file"]') && boxes.filter((x) => x.type !== "password").length <= 10;
+  }
+  // Only an email box, on a system that asks who you are first (iCIMS), and nothing to press Apply on.
+  const whoPage = () => { const b = ACCOUNTS.has(A.name) && !globalThis.JZ_SYSTEM ? boxesNow() : []; return b.length === 1 && /e-?mail|log-?in|user/i.test(`${b[0].type} ${b[0].name} ${b[0].id} ${b[0].autocomplete}`) && !applyButton(); };
+  const gate = () => signInPage() || whoPage() || [...document.querySelectorAll('input[type="password"], iframe[src*="captcha-delivery.com"]')].some(AAF.visible);
   async function startWhenReady() {
     if (!waiting || asked || running) return;
-    if (A.isFormPage() && !A.passiveFrame?.()) {
+    if (signIn) {
+      // Past it without a new page: the posting's own Apply may be needed again.
+      if (gate()) passed = 0;
+      else if (!passed) passed = Date.now();
+      else if (Date.now() - passed > 3000) { signIn = false; pressed = passed = 0; waiting = Date.now(); }
+      if (A.name === "workday" && /\/userhome\b/i.test(location.pathname)) tell("AT_HOME");
+    } else if (A.name === "workday" && window.top === window && Date.now() - waiting > 2500 && /\/userhome\b/i.test(location.pathname)) tell("AT_HOME");
+    if (A.isFormPage() && !A.passiveFrame?.() && !signInPage() && (A.name !== "workday" || boxesNow().length)) { // Workday draws its steps bar before the step
       if (!AAF.settled(5000)) return; // still loading, and looks it: the panel would make some pages start over
       asked = true;
       const r = await tell("FORM_READY");
       if (!r?.start) return;
       AAF.fillBehind(r.behind);
+      if (r.review) AAF.mirrorOn?.();
       const res = await fillPage().catch(() => ({ error: "Autofill stopped. Reload the page and try again." }));
-      AAF.fillBehind(false);
+      if (r.review) await AAF.mirrorNow?.(A);
+      else AAF.fillBehind(false);
       // They haven't touched this page yet: start them at the first question that needs them, else where the form begins
       // (Greenhouse puts it under the whole job description).
       const first = document.querySelector(AAF.OPEN);
       const top = !first && AAF.formTop?.();
       if (!res?.error && !res?.stopped) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
-    } else if (window.top === window && pressed < 2 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
+    } else if (!signIn && Date.now() - waiting > 1500 && gate()) {
+      signIn = true; // a sign-in, or a check that they're a person: theirs to do; the fill starts once the form opens
+      tell("FORM_SIGNIN");
+    } else if ((window.top === window || A.name === "icims") && !signIn && pressed < 3 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
       pressed++;
     } else if (!hinted && window.top === window && Date.now() - waiting > 5000 + pressed * 4000) {
       hinted = true;
@@ -150,19 +248,25 @@
   // The next step of the same application, after your own Next / Continue in a form Autofill has filled: it's filled too.
   // Only once the step on screen has really changed (a refused Next leaves the same questions), and never a step it has
   // filled before: going back and forth keeps what you put there.
-  const NEXT_TEXT = /^(next|next (step|page|section)|continue|save (and |& )?continue|proceed)$/;
+  const NEXT_TEXT = /^(next|next (step|page|section)|continue|save (and |& )?continue|proceed|verify|sign ?in|log ?in|create (an )?account|register)$/;
   const stepsDone = new Set();
   const stepNow = () => A.discoverFields().filter((f) => f.c?.isConnected && AAF.visible(f.c)).map((f) => f.nl).sort().join("|");
   let nextTimer = 0;
   document.addEventListener("click", (e) => {
     const b = AAF.trustedEvent(e) && e.target.closest?.('button, input[type="submit"], input[type="button"], a, [role="button"]');
-    if (!b || AAF.isOwnUI?.(b) || !NEXT_TEXT.test(norm(b.innerText || b.value || "")) || running || !stepsDone.size || !A.isFormPage()) return;
-    const from = stepNow(), until = Date.now() + 15000;
+    if (b) nextPressed(b);
+  }, true);
+  function nextPressed(b) {
+    if (AAF.isOwnUI?.(b) || !NEXT_TEXT.test(norm(b.innerText || b.value || "")) || running || !stepsDone.size || !A.isFormPage()) return;
+    AAF.rememberGiven?.(A);
+    const from = stepNow(), until = Date.now() + 30000;
+    chrome.runtime.sendMessage({ type: "STEPPING", from }).catch(() => {}); // it may load a page of its own
     stepsDone.add(from);
     let last = "";
     clearInterval(nextTimer);
     nextTimer = setInterval(() => {
       if (Date.now() > until || running || !AAF.alive()) return clearInterval(nextTimer);
+      if (signInPage() && !/password/.test(from)) { clearInterval(nextTimer); return void signInAgain(); }
       const now = A.isFormPage() ? stepNow() : "";
       const settled = now && now === last; // the same twice in a row: the step has finished drawing
       last = now;
@@ -173,11 +277,13 @@
       clearInterval(nextTimer);
       dbg("the next step of the form: filling it too");
       fillPage({ nextStep: true }).then((res) => {
+        AAF.mirrorNow?.(A);
         if (res?.error) return;
         document.querySelector(AAF.OPEN)?.scrollIntoView({ block: "center" });
       }).catch(() => {});
     }, 500);
-  }, true);
+  }
+  AAF.nextPressed = nextPressed; // for the applicant's Next on Jobzeta
 
   // Fields the user edited by hand during this page session (trusted input / change / click events
   // inside them). Their values are never replaced; if they differ from the profile they're outlined
@@ -259,6 +365,8 @@
       }
       dbg(`reset after fill: ${f.label.slice(0, 80)}`);
       const g = liveOf(f) || f;
+      // A box that takes only digits kept the "2" of "2 weeks": blank says less than a wrong answer.
+      if (g.type === "text" && /^\d+$/.test(A.currentValue(g) || "") && /[a-z]/i.test(String(r.picked ?? r.v?.value ?? r.v))) await AAF.typeInto(g.ctrl, "");
       if (g.c.dataset.wdaf === "review" || g.c.dataset.wdaf === "ai") stats.review = Math.max(0, stats.review - 1);
       mark(g, "needs");
       stats.needs++;
@@ -506,7 +614,7 @@
         return h && A.currentValue ? A.currentValue(h) : "";
       };
       // The job's location, only when an office-attendance question is on the page (read + logged once).
-      if (fieldsNow.some((x) => OFFICE_Q.test(x.nl) || (x.desc && x.nl.length <= 150 && OFFICE_Q.test(x.desc)))) ctx.job = await AAF.jobInfo();
+      if (fieldsNow.some((x) => /\b(this|the|that) country\b|sponsor|\bauthori[sz]|\b(eligible|right) to work\b/.test(x.nl) || OFFICE_Q.test(x.nl) || (x.desc && x.nl.length <= 150 && OFFICE_Q.test(x.desc)))) ctx.job = await AAF.jobInfo();
       const profileTarget = (f, extra) => {
         const r = profileValue(f, p, extra ? { ...ctx, ...extra } : ctx);
         if (r === SKIP || r === undefined || r === ATTEST || r === NEEDS) return r;
@@ -575,6 +683,7 @@
         }
         let f = queue[qi++];
         AAF.setStep(`Questions ${qi}/${queue.length}`);
+        AAF.reached?.(queue[qi - 1], queue);
         // Earlier fills (Country -> State) can re-render a field, detaching the container we captured.
         if (!f.c.isConnected) {
           f = scan().find((x) => x.key === f.key);
@@ -789,6 +898,13 @@
         }
       }
 
+      const markLeft = () => {
+        for (const f of questions) if (!f.done && !f.markedNeeds) { mark(f, "needs"); stats.needs++; f.markedNeeds = true; }
+      };
+      // Asked now, so Jobzeta works on them while the sections below fill.
+      markLeft();
+      await AAF.askEarly?.(A, (f) => profileTarget(f));
+
       // Optional adapter step after the main pass (Greenhouse: education, after the resume re-render).
       AAF.setStep("Education");
       if (A.fillLate) await A.fillLate(p, stats);
@@ -798,7 +914,8 @@
       // "5a. Up to 2 rounds each time.
       const lateReveal = async (when) => {
         for (let round = 0; round < 2; round++) {
-          await sleep(400); // let the portal render the follow-up
+          // The portal gets 400 ms to render the follow-up, counted from the last thing done on the form.
+          await sleep(Math.max(0, 400 - (performance.now() - (AAF.actedAt || 0))));
           added = false;
           const at = queue.length;
           sectionRevealed = 0;
@@ -813,10 +930,13 @@
       };
       AAF.setStep("Looking for follow-up questions");
       await lateReveal("after the main pass");
-      const markLeft = () => {
-        for (const f of questions) if (!f.done && !f.markedNeeds) { mark(f, "needs"); stats.needs++; f.markedNeeds = true; }
-      };
       markLeft();
+      // What no rule could place, worked out from their details (shared/ask.js). An answer can reveal a follow-up.
+      AAF.setStep("Reading the other questions");
+      for (let round = 0; round < 2 && (await AAF.askJobzeta?.(A, (f) => profileTarget(f), stats)); round++) {
+        await lateReveal("after the other questions");
+        markLeft();
+      }
 
       AAF.setStep("Final check");
       await verifySweep(stats);
@@ -853,6 +973,14 @@
 
       // The counts: filled / kept from the run tally (counted where "ok" / "kept" is logged, once per field),
       // yellow / blue from the outlines actually on the page.
+      // The employer's page broke under the fill (Workable shows only an error page when an upload of its own fails):
+      // nothing is filled in, whatever the count says.
+      if (!A.isFormPage() && !A.discoverFields().length) {
+        const error = "The employer's form stopped working before it was filled. Open it again to try once more.";
+        dbg("the form is gone from the page");
+        toast(error, 12000);
+        return { error };
+      }
       return await finishRun(stats, false);
     } catch (e) {
       if (e instanceof AAF.Cancelled && AAF.stoppedByUser) {
@@ -912,5 +1040,11 @@
       return;
     }
     if (msg?.type === "PING") sendResponse({ ok: true });
+    // From the Jobzeta page this form was opened on (shared/mirror.js). While a fill runs, only a look.
+    if (msg?.type === "FORM_ACT") {
+      if (running) { sendResponse({ ok: false, busy: true, error: "Still filling in. One moment." }); return; }
+      AAF.mirrorAct(A, msg).then(sendResponse);
+      return true;
+    }
   });
 })();

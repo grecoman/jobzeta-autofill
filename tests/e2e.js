@@ -3,12 +3,12 @@
 const fs = require("fs"), os = require("os"), path = require("path"), http = require("http"), assert = require("assert/strict"), { execFileSync } = require("child_process");
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || "playwright-core"); const root = path.join(__dirname, ".."), shots = (process.argv.find((a) => a.startsWith("--shots=")) || "").slice(8);
 const A = "0a1b2c3d-1111-2222-3333-444455556666", B = "0a1b2c3d-1111-2222-3333-777788889999", lever = (id) => `https://jobs.lever.co/acme/${id}`;
-const calls = []; let context = 200;
+const calls = [], questions = []; let context = 200;
 const body = { setupDone: true, job: null, resume: { filename: "Sam-Doe-Resume.pdf", base64: Buffer.from("%PDF-1.4 test").toString("base64"), tailored: true }, skills: [], experience: [{ company: "Northwind", title: "Analyst", start: "Feb 2022", end: "Present", bullets: [] }], education: [],
   profile: { firstName: "Sam", lastName: "Doe", email: "sam@example.test", phone: "(202) 555-0143", phoneCountryCode: "1", address: { city: "Boston", state: "MA", postalCode: "02108", country: "United States" }, links: { linkedin: "https://linkedin.com/in/samdoe" }, work: { over18: "yes", authorized: "yes", needsSponsorship: "no" }, eeo: {}, education: {} } };
 const server = http.createServer(async (q, r) => {
   let raw = ""; for await (const c of q) raw += c;
-  if (q.url.startsWith("/api/")) { const m = JSON.parse(raw); calls.push([q.url.split("/").pop(), m, q.headers.cookie || ""]); r.writeHead(context, { "content-type": "application/json" }); return r.end(JSON.stringify(q.url.endsWith("context") ? { ...body, job: m.jobId ? { id: m.jobId, title: "Analyst", company: "Acme" } : null } : { ok: true })); }
+  if (q.url.startsWith("/api/")) { const m = JSON.parse(raw); (q.url.endsWith("/answers") ? questions : calls).push([q.url.split("/").pop(), m, q.headers.cookie || ""]); r.writeHead(context, { "content-type": "application/json" }); return r.end(JSON.stringify(q.url.endsWith("context") ? { ...body, job: m.jobId ? { id: m.jobId, title: "Analyst", company: "Acme" } : null } : { ok: true })); }
   r.writeHead(200, { "content-type": "text/html", "set-cookie": "ea_session=t; Path=/; HttpOnly; SameSite=Lax" });
   r.end(`<title>Jobzeta</title><h1>Analyst at Acme</h1><button id=go>Apply with Autofill</button><script>window.log=[];addEventListener("message",(e)=>{if(e.data?.source==="jobzeta-autofill")log.push(e.data)});window.ask=(url,jobId="7")=>postMessage({source:"jobzeta-site",v:1,type:"OPEN",id:"x"+log.length,jobId,url},location.origin);go.onclick=()=>ask("${lever(A)}");if(location.hash)setTimeout(()=>ask("${lever(A)}"),300)</script>`);
 });
@@ -43,7 +43,7 @@ $("send").onclick=()=>{if($("why").value)f.outerHTML="<h2>Your application has b
     assert.equal(await form.inputValue('[name="name"]'), "Sam Doe"); assert.equal(await form.inputValue('[name="email"]'), "sam@example.test");
     assert.equal(await form.evaluate(() => document.querySelector("#resume-upload-input").files[0]?.name), "Sam-Doe-Resume.pdf"); assert.equal(await form.inputValue("textarea"), "", "an open question is left for the person");
     const s = (await said("STATUS")).at(-1); assert.deepEqual([s.jobId, s.state, s.needs], ["7", "needs_you", 1]);
-    assert.deepEqual(calls.map((x) => [x[0], x[1].jobId]), [["context", "7"]]); assert.match(calls[0][2], /ea_session/, "asked with the person's own sign-in"); await form.bringToFront(); await snap(form, "filled"); });
+    assert.deepEqual(calls.map((x) => [x[0], x[1].jobId]), [["context", "7"]]); assert.match(calls[0][2], /ea_session/, "asked with the person's own sign-in"); assert.ok(questions.length && questions.every((x) => x[1].jobId === "7" && x[1].questions.every((y) => Object.keys(y).every((k) => ["id", "label", "near", "type", "options"].includes(k)))), "only the questions go out, never an answer"); await form.bringToFront(); await snap(form, "filled"); });
   await step("Show goes to the question with the keyboard in it, and the message gets out of the way", async () => {
     const r = await form.evaluate(() => { const b = document.getElementById("aaf-done-toast").shadowRoot.querySelector(".box"), h = b.offsetHeight; b.querySelector(".act.main").click(); return [document.activeElement?.tagName, h, b.offsetHeight]; });
     assert.equal(r[0], "TEXTAREA"); assert.ok(r[2] < r[1] * 0.6, r.join()); });
@@ -81,6 +81,21 @@ $("send").onclick=()=>{if($("why").value)f.outerHTML="<h2>Your application has b
     await until(async () => (await states("51")).some((x) => x === "filled" || x === "needs_you"), 20000); assert.equal(await p.inputValue("#em"), "sam@example.test"); assert.ok(await p.evaluate(() => { const y = document.querySelector("#fn").getBoundingClientRect().top; return y > 0 && y < innerHeight; }), "the page lands on the form, not above it");
     await p.click("#next"); await until(async () => (await p.inputValue("#ln")) === "Doe", 20000); await until(() => p.isChecked("#q7n")); assert.equal(await p.isChecked("#q7y"), false, "18 or older: not under 18"); assert.equal(await p.inputValue("#why"), "");
     await until(async () => (await states("51")).at(-1) === "needs_you"); await p.fill("#why", "I like it."); await p.click("#send"); await until(async () => (await states("51")).at(-1) === "submitted"); });
+  await step("reviewed on Jobzeta: the form stays behind, answers go into it, and only a press of theirs sends it", async () => {
+    const url = "https://acme.applytojob.com/apply/x2/Analyst"; let n = 0; await site.bringToFront(); await site.evaluate(() => { log.length = 0; });
+    const act = async (m, press) => { const id = "act" + n++; await site.evaluate(([x, id, press]) => { const go = () => { if (press) postMessage({ source: "jobzeta-site", v: 1, type: "PRESSED" }, location.origin); postMessage({ source: "jobzeta-site", v: 1, type: "ACT", id, jobId: "61", ...x }, location.origin); }; if (press) document.getElementById("go").onclick = go; else go(); }, [m, id, press]);
+      if (press) await site.click("#go"); return until(async () => (await said("ACTED")).find((x) => x.id === id), 30000); };
+    const shown = async (send) => until(async () => { const f = (await said("FORM")).filter((x) => x.jobId === "61").at(-1)?.form; return f?.send === send && f; }, 20000), find = (f, label) => f.fields.find((x) => x.label === label);
+    const [p] = await Promise.all([c.waitForEvent("page"), ask({ type: "OPEN", review: true, id: "rv", jobId: "61", url, company: "Acme" })]); await p.waitForTimeout(500); await p.goto(url);
+    const one = await shown("next"); const live = (await said("FILL")).filter((x) => x.jobId === "61").map((x) => x.fill); assert.ok(live.some((x) => x.now === "Email") && live.some((x) => x.label === "Email" && x.value === "sam@example.test"), "each answer is shown as it lands"); assert.deepEqual(find(one, "Email").values, ["sam@example.test"]); assert.equal(find(one, "Email").state, "done");
+    assert.equal((await act({ act: "set", key: find(one, "First name").key, values: ["Samuel"] })).ok, true); assert.equal(await p.inputValue("#fn"), "Samuel");
+    assert.equal((await act({ act: "submit" })).ok, false, "nobody pressed Next"); assert.equal(await p.locator("#one").count(), 1);
+    assert.equal((await act({ act: "submit" }, true)).ok, true); const two = await shown("submit"), why = find(two, "Why us?"); assert.deepEqual([why.state, why.required, why.type], ["needs", true, "textarea"]);
+    const early = await act({ act: "submit" }, true); assert.equal(early.ok, false, "a required blank holds it"); assert.equal(await p.locator("form").count(), 1);
+    assert.equal((await act({ act: "set", key: why.key, values: ["I like it.\nReally."] })).ok, true); assert.equal(await p.inputValue("#why"), "I like it.\nReally.");
+    assert.equal((await act({ act: "submit" })).ok, false, "an earlier press doesn't count twice"); assert.equal(await p.locator("form").count(), 1);
+    assert.equal((await act({ act: "submit" }, true)).ok, true); await until(async () => (await states("61")).at(-1) === "submitted"); assert.ok(calls.some((x) => x[0] === "applied" && x[1].jobId === "61"));
+    assert.deepEqual(await sw().evaluate(async () => (await chrome.tabs.query({ active: true })).map((t) => new URL(t.url).hostname)), ["localhost"], "Jobzeta stays in front"); });
   await step("details stay in memory", async () => { assert.deepEqual(await sw().evaluate(async () => Object.keys(await chrome.storage.local.get(null)).filter((k) => k !== "unsent")), []); });
   if (shots) { const id = new URL(c.serviceWorkers()[0].url()).host; for (const scheme of ["light", "dark"]) { const p = await c.newPage(); await p.emulateMedia({ colorScheme: scheme }); await p.setViewportSize({ width: 340, height: 372 }); await p.goto(`chrome-extension://${id}/popup.html`); await snap(p, "popup-" + scheme); await p.close(); } }
   await c.close(); server.close(); for (const d of [ext, user]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }); console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

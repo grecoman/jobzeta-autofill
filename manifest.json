@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Jobzeta Autofill (Beta)",
-  "version": "0.3.2",
+  "version": "0.5.0",
   "minimum_chrome_version": "116",
-  "description": "Fills job application forms with your Jobzeta details and tailored resume. You check every answer and submit it yourself.",
+  "description": "Fills job application forms with your Jobzeta details and tailored resume. You check the answers and press Submit.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -57,10 +57,19 @@
     "https://recruiting.adp.com/*",
     "https://jobzeta.com/*"
   ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
+    {
+      "matches": ["https://*.eightfold.ai/*"],
+      "js": ["shared/opens-here.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "https://jobzeta.com/*"
@@ -94,6 +103,8 @@
         "adapters/workday.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -125,6 +136,8 @@
         "adapters/greenhouse.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -153,6 +166,8 @@
         "adapters/ashby.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -181,6 +196,8 @@
         "adapters/rippling.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -189,6 +206,7 @@
       "matches": [
         "https://apply.workable.com/*"
       ],
+      "all_frames": true,
       "js": [
         "shared/core.js",
         "shared/dom.js",
@@ -208,6 +226,8 @@
         "adapters/workable.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -237,6 +257,8 @@
         "adapters/lever.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -265,6 +287,8 @@
         "adapters/gem.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -293,6 +317,8 @@
         "adapters/icims.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"
@@ -354,6 +380,8 @@
         "adapters/bridge.js",
         "shared/submitted.js",
         "shared/leftover.js",
+        "shared/ask.js",
+        "shared/mirror.js",
         "shared/main.js"
       ],
       "run_at": "document_idle"

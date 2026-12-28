@@ -62,7 +62,7 @@
     }
     return document.body;
   }
-  const hasOwnForm = () => appControls().length >= 2;
+  const hasOwnForm = () => appControls().length >= (AAF.laterStep ? 1 : 2);
 
   // The iCIMS form iframe(s) on this page (top-level iCIMS page): by id / name, or an *.icims.com src.
   const formFrames = () =>
