@@ -9,6 +9,10 @@ chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CO
 // `start` = opened from Jobzeta, so the form fills itself once, as soon as it appears. `list` = the roles still to open, one
 // at a time. Both in session storage: this worker can be stopped at any time.
 const WAIT_MS = 15 * 60e3;
+// Making an account and confirming an email takes longer.
+const waitMs = (r) => (r.signin ? 60 * 60e3 : WAIT_MS);
+// How long after the applicant's Next (or Sign in) the page that follows still counts as that form's next step.
+const STEP_MS = 90e3;
 let chain = Promise.resolve();
 const withTabs = (fn) => (chain = chain.catch(() => {}).then(async () => {
   const { tabs = {}, list = null } = await chrome.storage.session.get(["tabs", "list"]);
@@ -59,7 +63,7 @@ const FORM_MIN = 0.5, FILL_MIN = 2;
 async function openForm(t, job, tab, more = {}) {
   const system = ownSite(job) ? job.system : undefined, url = JZ_HOSTS.formUrl(job.url, system);
   const made = await chrome.tabs.create({ url, ...tab }).catch(() => chrome.tabs.create({ url, active: !!tab.active }));
-  t[made.id] = { jobId: job.jobId, company: job.company, ...(system && { system }), start: true, at: Date.now(), page: JZ_HOSTS.jobKey(job.url), ...more };
+  t[made.id] = { jobId: job.jobId, company: job.company, ...(system && { system }), start: true, at: Date.now(), page: JZ_HOSTS.jobKey(job.url), url, ...more };
   await chrome.alarms.create(`form:${made.id}`, { delayInMinutes: FORM_MIN });
   return made;
 }
@@ -180,6 +184,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => chrome.notifications.clear(`t
 const reply = (p, sendResponse, failed) => (Promise.resolve(p).then(sendResponse, () => sendResponse(failed)), true);
 const fromSite = (s, send, fn) => (s.url?.startsWith(JOBZETA.ORIGIN + "/") && s.frameId === 0 ? reply(fn(), send, { ok: false, error: "The form couldn't be opened." }) : void send({ ok: false }));
 const syncing = new Map(); // tabId -> AbortController of the details on their way
+const stepping = (r) => !!r?.filled && !r.sent && Date.now() - (r.stepped || 0) < STEP_MS;
 const HANDLERS = {
   // An unthrottled timer for content scripts in hidden tabs (shared/core.js delay()).
   WAKE: (msg, s, send) => (setTimeout(() => send(true), Math.min(Math.max(msg.ms || 0, 4), 60000)), true),
@@ -194,19 +199,51 @@ const HANDLERS = {
   SCROLL_NEEDS: (msg, s, send) => reply(chrome.tabs.sendMessage(s.tab.id, { type: "SCROLL_NEEDS" }, { frameId: lastFillFrame.get(s.tab.id) ?? 0 }), send, {}),
   // A supported page loaded: is this the tab "Apply with Autofill" opened, still waiting for its form?
   WAITING: (msg, s, send) => reply(withTabs((t) => {
+    // "Confirm your email" opens the same posting in a tab of its own: the wait goes along.
+    if (!t[s.tab.id] && s.tab.url) {
+      const page = JZ_HOSTS.jobKey(s.tab.url), from = Object.keys(t).find((id) => t[id].signin && t[id].start && t[id].page === page && Date.now() - t[id].at <= waitMs(t[id]));
+      if (from) { t[s.tab.id] = t[from]; delete t[from]; }
+    }
     const r = t[s.tab.id];
-    if (!r?.start || Date.now() - r.at > WAIT_MS) return { waiting: false, review: !!r?.review && !r.sent };
+    if (!r?.start || Date.now() - r.at > waitMs(r)) return { waiting: false, review: !!r?.review && !r.sent, behind: !!r?.behind, ...(stepping(r) && { next: true, from: r.from }) };
     r.seen = true;
     return { waiting: true };
   }), send, { waiting: false }),
   // Its form is on screen. The first frame to say so fills it, once.
-  FORM_READY: (msg, s, send) => reply(withTabs((t) => {
-    const r = t[s.tab.id];
-    const start = !!r?.start && Date.now() - r.at <= WAIT_MS;
-    if (r) Object.assign(r, { start: false, auto: start });
-    if (start) chrome.alarms.create(`form:${s.tab.id}`, { delayInMinutes: FILL_MIN });
-    return { start, behind: !!r?.behind, review: !!r?.review };
-  }), send, { start: false }),
+  FORM_READY: (msg, s, send) => reply((async () => {
+    const r = await withTabs((t) => {
+      const x = t[s.tab.id], start = !!x?.start && Date.now() - x.at <= waitMs(x), was = { ...x, start };
+      if (x) Object.assign(x, { start: false, auto: start, signin: false });
+      return was;
+    });
+    if (r.start) {
+      chrome.alarms.create(`form:${s.tab.id}`, { delayInMinutes: FILL_MIN });
+      if (r.signin) {
+        // The page said the site needed them. That's done: back to Jobzeta, where the rest shows.
+        await tellSite(r.jobId, "filling");
+        if (r.review && (await chrome.tabs.get(s.tab.id).catch(() => null))?.active) await showTab(r.site);
+      }
+    }
+    return { start: r.start, behind: !!r.behind, review: !!r.review };
+  })(), send, { start: false }),
+  // The applicant pressed Next, or signed in halfway: if that loads a new page, it's the form's next step.
+  STEPPING: (msg, s) => void withTabs((t) => { const r = t[s.tab.id]; if (r?.filled) Object.assign(r, { stepped: Date.now(), from: String(msg.from || "").slice(0, 20000) }); }),
+  NEXT_READY: (msg, s, send) => reply((async () => {
+    const r = await withTabs((t) => { const x = t[s.tab.id]; if (!stepping(x)) return null; Object.assign(x, { stepped: 0, auto: true, led: true }); return { ...x }; });
+    if (r) { chrome.alarms.create(`form:${s.tab.id}`, { delayInMinutes: FILL_MIN }); await tellSite(r.jobId, "filling"); }
+    return { go: !!r };
+  })(), send, { go: false }),
+  // The next step turned out to be a sign-in: wait for the form again.
+  REARM: (msg, s, send) => reply((async () => {
+    const r = await withTabs((t) => { const x = t[s.tab.id]; if (!x?.filled || x.sent) return null; Object.assign(x, { start: true, seen: true, signin: true, led: true, stepped: 0, at: Date.now() }); return { ...x }; });
+    if (r) await formStuck(s.tab.id, "needs_you", " needs you first", "Sign in on their page. Autofill carries on when the form opens.");
+    return { ok: !!r };
+  })(), send, { ok: false }),
+  // Signed in, but Workday went to its own home page: back to the posting, once.
+  AT_HOME: (msg, s) => void (async () => {
+    const r = await withTabs((t) => { const x = t[s.tab.id]; if (!x?.start || !x.signin || x.back) return null; x.back = true; return { ...x }; });
+    if (r?.url) await chrome.tabs.update(s.tab.id, { url: r.url });
+  })(),
   // The fill it started couldn't: signed out, offline, too many at once. The rest of a list would fail the same way.
   FILL_FAILED: (msg, s) => void (async () => {
     chrome.alarms.clear(`form:${s.tab.id}`);
@@ -217,7 +254,7 @@ const HANDLERS = {
   // Autofill pressed the posting's own Apply: only from that posting does what follows belong to it.
   LED: (msg, s) => void withTabs((t) => { const r = t[s.tab.id]; if (r?.start && (r.led || r.page === JZ_HOSTS.jobKey(s.tab.url))) r.led = true; }),
   FORM_SIGNIN: (msg, s) => void (async () => {
-    const r = await tabRecord(s.tab.id);
+    const r = await withTabs((t) => { const x = t[s.tab.id]; if (x?.start) Object.assign(x, { signin: true, led: true, at: Date.now() }); return x && { ...x }; });
     if (r?.start && (await chrome.alarms.clear(`form:${s.tab.id}`))) await formStuck(s.tab.id, "needs_you", " needs you first", "Sign in, or do the check on their page. Autofill starts when the form opens.");
   })(),
   FORM_CLOSED: (msg, s) => void (async () => {
@@ -237,7 +274,7 @@ const HANDLERS = {
     // The job this tab was opened for: on its own page, or (a careers page that leads to the form elsewhere) for the fill
     // that opening started. Never on another posting of the same site: that would attach the wrong tailored resume.
     const site = (k) => k.split("/")[0];
-    const jobId = r?.jobId && (r.page === page || (r.auto && (r.led || site(r.page) !== site(page)))) ? r.jobId : undefined;
+    const jobId = r?.jobId && (r.page === page || (r.auto && !JZ_HOSTS.otherJob(r.page, page) && (r.led || site(r.page) !== site(page)))) ? r.jobId : undefined;
     const res = await JOBZETA.sync([s.tab.url, s.url], jobId, stop.signal);
     if (syncing.get(s.tab.id) === stop) syncing.delete(s.tab.id);
     if (stop.signal.aborted) return { code: "stopped", error: "Stopped." };

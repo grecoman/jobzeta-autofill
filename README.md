@@ -20,6 +20,9 @@ issue, or write to help@jobzeta.com. Please leave personal details out of issues
 3. You answer what's left, check it and submit. On a form with several steps you press Next, and the new step fills too.
    When the site confirms it, the job is marked as applied on Jobzeta.
 
+If a site wants a sign-in or a new account first, you do that on its page. The fill then carries on by itself (for up to an
+hour), and Jobzeta comes back to the front.
+
 **Works on, tested most:** Greenhouse, Lever, Workable, Paylocity, JazzHR, Jobvite and BambooHR.
 **Works on, newer:** Workday, iCIMS, Ashby, Rippling, Gem, Oracle, SuccessFactors, UKG, Recruitee, Breezy, Eightfold,
 SmartRecruiters, Teamtailor, Pinpoint, Dayforce and ADP. These have had little or no testing on real forms past sign-up, so

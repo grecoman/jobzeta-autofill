@@ -34,6 +34,9 @@
     // Oracle and Eightfold move the same job between addresses (/sites/Acme/ -> /sites/AcmeInc/, ?pid=).
     const moved = /\.oraclecloud\.com$/.test(u.hostname) ? u.pathname.match(/\/job\/(\w+)/i)?.[1] : /\.eightfold\.ai$/.test(u.hostname) ? u.pathname.match(/\/job\/(\d+)/)?.[1] || u.searchParams.get("pid") : "";
     if (moved) return `${u.hostname}/${moved.toLowerCase()}`;
+    // Workday adds a language and the apply steps around the same posting (/Careers/job/... -> /en-US/Careers/job/.../apply/applyManually).
+    const workday = /\.myworkday(jobs|site)?\.com$/.test(u.hostname) && u.pathname.match(/\/(?:job|details)\/(?:[^/]+\/)*?([^/]*_[^/]+)/)?.[1];
+    if (workday) return `${u.hostname}/${workday.toLowerCase()}`;
     const icims = /\.icims\.com$/.test(u.hostname) && u.pathname.match(/\/jobs\/(\d+)/)?.[1];
     if (icims) return `${u.hostname}/${icims}`;
     // Eightfold and SuccessFactors on an employer's own address.
@@ -41,6 +44,8 @@
     if (own) return `${u.hostname}/${own}`;
     return u.hostname + u.pathname.replace(/\/(apply|application|confirmation|thanks|thank-you|c\/new)(\/.*)?$/i, "").replace(/\/+$/, "").toLowerCase();
   }
+  // Two postings of one site, for sure: both addresses name one, and not the same.
+  const otherJob = (a, b) => { const id = /^([^/]+)\/([^/]*\d[^/]*)$/, x = String(a).match(id), y = String(b).match(id); return !!x && !!y && x[1] === y[1] && x[2] !== y[2]; };
   const thanksPage = (raw) => { const u = parse(raw); return !!u && ((/lever\.co$/.test(u.hostname) && /\/thanks\/?$/.test(u.pathname)) || (/greenhouse\.io$/.test(u.hostname) && /\/confirmation\/?$/.test(u.pathname))); };
 
   // A sentence saying the application went through. STRONG: a full statement anywhere on the page. SHORT: a status word
@@ -67,5 +72,5 @@
   const LATER = /\b(until|if|when|whenever|once|after|before|unless|as soon as|in case|will be|may be)\b/;
   const closedText = (text) => String(text || "").slice(0, 4000).split(/[.!?\n]+/).some((s) => GONE.test(plain(s)) && !LATER.test(plain(s)));
   const closedUrl = (raw) => { const u = parse(raw); return !!u && /(^|\.)workable\.com$/.test(u.hostname) && u.searchParams.has("not_found"); };
-  globalThis.JZ_HOSTS = { formUrl, jobKey, thanksPage, confirmText, closedText, closedUrl };
+  globalThis.JZ_HOSTS = { formUrl, jobKey, otherJob, thanksPage, confirmText, closedText, closedUrl };
 })();

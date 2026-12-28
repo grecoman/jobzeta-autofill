@@ -98,15 +98,50 @@
   }, 1000);
   // Opened with "Apply with Autofill" on Jobzeta: the form fills itself once, as soon as it's on screen. A posting that
   // shows its form only after you press its own Apply button says so; that button is yours to press.
-  let waiting = null, asked = false, hinted = false, pressed = 0, signIn = false;
+  let waiting = null, asked = false, hinted = false, pressed = 0, signIn = false, passed = 0;
   const tell = (type) => chrome.runtime.sendMessage({ type }).catch(() => null);
   if (AAF.alive()) tell("WAITING").then((r) => {
-    waiting = r?.waiting ? Date.now() : 0;
-    // Someone is waiting for this one: looked at more often than once a second.
-    if (waiting) (async () => { while (!asked && AAF.alive() && Date.now() - waiting < 15 * 60000) { startWhenReady(); await AAF.delay(Date.now() - waiting < 60000 ? 200 : 1000); } })();
-    // A form Jobzeta shows, on a page that loaded again (the site sent it back, or its next step is a page of its own).
-    if (r?.review && !waiting) backAgain(Date.now() + 20000);
+    if (r?.waiting) return void waitForForm();
+    waiting = 0;
+    if (r?.next) return void newStep(r);
+    // A form Jobzeta shows, on a page that loaded again (the site sent it back).
+    if (r?.review) backAgain(Date.now() + 20000);
   });
+  // Someone is waiting for this one: looked at more often than once a second. A sign-in can take a while.
+  async function waitForForm() {
+    waiting = Date.now();
+    asked = false;
+    while (!asked && waiting && AAF.alive() && Date.now() - waiting < 60 * 60000) { startWhenReady(); await AAF.delay(Date.now() - waiting < 60000 ? 200 : 1000); }
+  }
+  // The page after the applicant's Next: a new step is filled, a sign-in waited out, the same questions sent back only shown.
+  async function newStep(r) {
+    const old = new Set(String(r.from || "").split("|"));
+    let last = "";
+    for (const until = Date.now() + 30000; Date.now() < until && AAF.alive(); await AAF.delay(300)) {
+      if (signInPage()) return signInAgain();
+      if (!A.isFormPage() || A.passiveFrame?.() || !AAF.settled(5000)) continue;
+      const now = stepNow();
+      if (!now || now !== last) { last = now; continue; }
+      const list = now.split("|");
+      if (list.filter((x) => old.has(x)).length * 2 > list.length) break;
+      if (!(await tell("NEXT_READY"))?.go) return;
+      dbg("the next step of the form, on a page of its own: filling it too");
+      AAF.fillBehind(r.behind);
+      if (r.review) AAF.mirrorOn?.();
+      await fillPage({ nextStep: true }).catch(() => {});
+      if (r.review) await AAF.mirrorNow?.(A);
+      else AAF.fillBehind(false);
+      return;
+    }
+    if (r.review) backAgain(Date.now() + 5000);
+  }
+  async function signInAgain() {
+    if (!(await tell("REARM"))?.ok) return;
+    AAF.fillBehind(false);
+    signIn = hinted = true;
+    pressed = 3;
+    void waitForForm();
+  }
   function backAgain(until) {
     if (!AAF.alive() || Date.now() > until) return;
     if (!A.isFormPage() || !AAF.settled(5000)) return void setTimeout(() => backAgain(until), 700);
@@ -151,12 +186,22 @@
   }
   // Workday's first step is only "Create Account / Sign In": the form is what comes after it.
   const boxesNow = () => [...document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea")].filter(AAF.visible);
+  // Any site's sign-in, new account or new password page: passwords and a few boxes, and no resume to attach.
   function signInPage() {
+    if (A.name === "workday" && [...document.querySelectorAll('[data-automation-id="signInContent"], [data-automation-id="signInFormo"]')].some(AAF.visible)) return true;
     const boxes = boxesNow();
-    return boxes.some((x) => x.type === "password") && boxes.filter((x) => x.type !== "password").length <= 2;
+    return boxes.some((x) => x.type === "password") && !document.querySelector('input[type="file"]') && boxes.filter((x) => x.type !== "password").length <= 10;
   }
+  const gate = () => signInPage() || [...document.querySelectorAll('input[type="password"], iframe[src*="captcha-delivery.com"]')].some(AAF.visible);
   async function startWhenReady() {
     if (!waiting || asked || running) return;
+    if (signIn) {
+      // Past it without a new page: the posting's own Apply may be needed again.
+      if (gate()) passed = 0;
+      else if (!passed) passed = Date.now();
+      else if (Date.now() - passed > 3000) { signIn = false; pressed = passed = 0; waiting = Date.now(); }
+      if (A.name === "workday" && /\/userhome\b/i.test(location.pathname)) tell("AT_HOME");
+    } else if (A.name === "workday" && window.top === window && Date.now() - waiting > 2500 && /\/userhome\b/i.test(location.pathname)) tell("AT_HOME");
     if (A.isFormPage() && !A.passiveFrame?.() && !signInPage() && (A.name !== "workday" || boxesNow().length)) { // Workday draws its steps bar before the step
       if (!AAF.settled(5000)) return; // still loading, and looks it: the panel would make some pages start over
       asked = true;
@@ -173,7 +218,7 @@
       const top = !first && AAF.formTop?.();
       if (!res?.error && !res?.stopped) first ? first.scrollIntoView({ block: "center" }) : window.scrollTo(0, top ? Math.max(0, top.getBoundingClientRect().top + window.scrollY - 140) : 0);
       if (res?.error) chrome.runtime.sendMessage({ type: "FILL_FAILED", error: res.error, code: res.code }).catch(() => {});
-    } else if (window.top === window && !signIn && Date.now() - waiting > 1500 && (signInPage() || [...document.querySelectorAll('input[type="password"], iframe[src*="captcha-delivery.com"]')].some(AAF.visible))) {
+    } else if (!signIn && Date.now() - waiting > 1500 && gate()) {
       signIn = true; // a sign-in, or a check that they're a person: theirs to do; the fill starts once the form opens
       tell("FORM_SIGNIN");
     } else if (window.top === window && !signIn && pressed < 3 && Date.now() - waiting > 1500 + pressed * 3000 && pressApply()) {
@@ -195,7 +240,7 @@
   // The next step of the same application, after your own Next / Continue in a form Autofill has filled: it's filled too.
   // Only once the step on screen has really changed (a refused Next leaves the same questions), and never a step it has
   // filled before: going back and forth keeps what you put there.
-  const NEXT_TEXT = /^(next|next (step|page|section)|continue|save (and |& )?continue|proceed)$/;
+  const NEXT_TEXT = /^(next|next (step|page|section)|continue|save (and |& )?continue|proceed|verify|sign ?in|log ?in|create (an )?account|register)$/;
   const stepsDone = new Set();
   const stepNow = () => A.discoverFields().filter((f) => f.c?.isConnected && AAF.visible(f.c)).map((f) => f.nl).sort().join("|");
   let nextTimer = 0;
@@ -206,12 +251,14 @@
   function nextPressed(b) {
     if (AAF.isOwnUI?.(b) || !NEXT_TEXT.test(norm(b.innerText || b.value || "")) || running || !stepsDone.size || !A.isFormPage()) return;
     AAF.rememberGiven?.(A);
-    const from = stepNow(), until = Date.now() + 15000;
+    const from = stepNow(), until = Date.now() + 30000;
+    chrome.runtime.sendMessage({ type: "STEPPING", from }).catch(() => {}); // it may load a page of its own
     stepsDone.add(from);
     let last = "";
     clearInterval(nextTimer);
     nextTimer = setInterval(() => {
       if (Date.now() > until || running || !AAF.alive()) return clearInterval(nextTimer);
+      if (signInPage() && !/password/.test(from)) { clearInterval(nextTimer); return void signInAgain(); }
       const now = A.isFormPage() ? stepNow() : "";
       const settled = now && now === last; // the same twice in a row: the step has finished drawing
       last = now;

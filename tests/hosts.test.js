@@ -17,6 +17,10 @@ test("a posting that moves between a site's own addresses", () => {
   assert.equal(k(o + "AcmeRetail/job/12345"), k(o + "AcmeInc/job/12345/apply/email")); assert.notEqual(k(o + "AcmeInc/job/12345"), k(o + "AcmeInc/job/12346"));
   assert.equal(k("https://acme.eightfold.ai/careers/job/99"), k("https://acme.eightfold.ai/careers/apply?pid=99")); assert.notEqual(k("https://acme.eightfold.ai/careers/job/99"), k("https://acme.eightfold.ai/careers/job/98"));
 });
+test("Workday's language and apply steps are the same posting; another posting of the site is known as another", () => {
+  const w = "https://acme.wd1.myworkdayjobs.com/", k = H.jobKey(w + "Careers/job/Boston/Analyst_R-100");
+  assert.equal(H.jobKey(w + "en-US/Careers/job/Boston/Analyst_R-100/apply/applyManually"), k); assert.equal(H.otherJob(k, H.jobKey(w + "Careers/job/Boston/Analyst_R-101")), true); assert.equal(H.otherJob(k, H.jobKey(w + "en-US/Careers/userHome")), false); assert.equal(H.otherJob(k, "career4.successfactors.com/career"), false);
+});
 test("a form on the employer's own address", () => {
   const k = H.jobKey;
   assert.equal(H.formUrl("https://jobs.acme.test/o/analyst", "recruitee"), "https://jobs.acme.test/o/analyst/c/new"); assert.equal(H.formUrl("https://jobs.acme.test/o/analyst"), "https://jobs.acme.test/o/analyst"); assert.equal(k("https://jobs.acme.test/o/analyst"), k("https://jobs.acme.test/o/analyst/c/new"));
