@@ -79,6 +79,9 @@
     let t = titleFrom(forLab, inp);
     // aria-labelledby (Rippling: the radio's text sits in a div the input names, nowhere near it).
     if (!t && inp.getAttribute("aria-labelledby")) t = inp.getAttribute("aria-labelledby").split(/\s+/).map((id) => titleFrom(document.getElementById(id), inp)).filter(Boolean).join(" ");
+    // The same on the styled radio around the input (Rippling's text message consent, which read "true" / "false").
+    const styled = !t && inp.closest('[role="radio"], [role="checkbox"]');
+    if (styled && styled !== inp) t = (styled.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map((id) => titleFrom(document.getElementById(id), inp)).filter(Boolean).join(" ") || styled.getAttribute("aria-label") || "";
     if (!t) t = titleFrom(inp.closest("label"), inp);
     if (!t && inp.parentElement && inp.parentElement.querySelectorAll("input, select, textarea").length === 1) t = titleFrom(inp.parentElement, inp);
     if (!t) t = adjacentText(inp, "nextSibling") || adjacentText(inp, "previousSibling");

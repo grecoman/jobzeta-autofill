@@ -242,7 +242,10 @@
     const isCombo = (el) => el.matches('input[role="combobox"]');
     // Yes / No toggles: two or three sibling <button>s (not radios) whose texts include Yes and No
     // (Ashby's boolean questions). The parent element is the group.
-    const isToggleBtn = (el) => el.tagName === "BUTTON";
+    // Also the choices of a role=radiogroup drawn without any <input> (Rippling's Strong No / No / Yes / Strong Yes).
+    const bareRadio = (el) => el.getAttribute("role") === "radio" && el.tagName !== "INPUT" && !(el.closest('[role="radiogroup"]') || el).querySelector('input[type="radio"]');
+    const isToggleBtn = (el) => el.tagName === "BUTTON" || bareRadio(el);
+    const toggleBox = (b) => (bareRadio(b) && b.closest('[role="radiogroup"]')) || b.parentElement;
     function toggleButtons(root) {
       const byParent = new Map();
       for (const b of root.querySelectorAll("button")) {
@@ -256,6 +259,10 @@
         const all = [...p.children].filter((x) => x.tagName === "BUTTON");
         const t = all.map((b) => norm(b.innerText));
         if (all.length >= 2 && all.length <= 3 && t.includes("yes") && t.includes("no")) out.push(...btns);
+      }
+      for (const g of root.querySelectorAll('[role="radiogroup"]')) {
+        const all = [...g.querySelectorAll('[role="radio"]')].filter((r) => bareRadio(r) && visible(r) && !out.includes(r) && !AAF.isOwnUI?.(r));
+        if (all.length >= 2) out.push(...all);
       }
       return out;
     }
@@ -298,7 +305,7 @@
       // An input mirroring a toggle's value belongs to the toggle, not a field of its own: anything
       // inside the buttons' parent (Ashby's `input[type=checkbox]` sits next to the two buttons and is
       // not hidden), or a hidden one next to it.
-      const groups = new Set(toggles.map((b) => b.parentElement));
+      const groups = new Set(toggles.map(toggleBox));
       const own = (el) => [...groups].some((g) => g.contains(el) || (g.parentElement?.contains(el) && !visible(el)));
       return [...inputs.filter((el) => !own(el)), ...toggles].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     }
@@ -337,7 +344,7 @@
       for (const el of ctrls) {
         let k = el;
         if (el.type === "radio" || el.type === "checkbox") k = (el.type === "radio" && el.name && el.closest("fieldset") && sectionOfRadios(el.closest("fieldset")) ? "name:" + el.name : el.closest("fieldset")) || (el.type === "checkbox" && cfg.checkboxGroup?.(el)) || (el.name ? "name:" + el.name : (el.type === "radio" ? radioGroupOf(el) : checkboxGroupOf(el)) || el);
-        else if (isToggleBtn(el)) k = el.parentElement;
+        else if (isToggleBtn(el)) k = toggleBox(el);
         if (!byKey.has(k)) {
           byKey.set(k, []);
           keys.push(k);
@@ -496,7 +503,7 @@
       }
       // The adapter's row label (iCIMS: the row's InfoField cell), for single controls and for radio /
       // checkbox groups (Perimeter's veteran radios had no label of their own and were skipped silently).
-      const info = group.length === 1 || ["radio", "checkbox"].includes(t) ? cfg.fieldInfo?.(ctrl0) : null;
+      const info = group.length === 1 || ["radio", "checkbox"].includes(t) || bareRadio(ctrl0) ? cfg.fieldInfo?.(ctrl0) : null;
       let rawLabel = dedupeLabel(info?.label || labelFor(group, c));
       // A lone checkbox whose own label is only "Yes" / "I agree" (2Password: "unhandled field: Yes"): the question is
       // the field's title (another label, legend or question title in its container); "Yes" stays its option text.
@@ -910,13 +917,13 @@
     // Two <button>s, not radios. "Selected" is whatever the portal shows: aria-pressed / -checked /
     // -selected, or an active / selected class (Ashby: "_active_..."). If the portal shows neither,
     // a click counts when the clicked button's class changed and now differs from the others.
-    const toggleOpts = (f) => [...f.c.querySelectorAll("button")].filter((b) => f.group.some((g) => norm(g.innerText) === norm(b.innerText))).map((el) => ({ el, text: (el.innerText || "").trim() }));
+    const toggleOpts = (f) => [...f.c.querySelectorAll('button, [role="radio"]')].filter((b) => f.group.some((g) => norm(g.innerText) === norm(b.innerText))).map((el) => ({ el, text: (el.innerText || "").trim() }));
     // When the buttons carry aria state (Ashby: aria-pressed, rendered from React state), only that counts:
     // a class alone is styling, and a hover / focus "_active_" class once passed for selected with
     // aria-pressed="false" (Vellum: "Yes" looked selected, submit said "Missing entry for required field").
     const ariaState = (b) => ["aria-pressed", "aria-checked", "aria-selected"].map((a) => b.getAttribute(a)).find((v) => v === "true" || v === "false");
     const pressed = (b) => {
-      const group = b.parentElement ? [...b.parentElement.children].filter((x) => x.tagName === "BUTTON") : [b];
+      const group = b.parentElement ? [...b.parentElement.children].filter(isToggleBtn) : [b];
       if (group.some((x) => ariaState(x) != null)) return ariaState(b) === "true";
       return /(^|[\s_-])(active|selected|checked|pressed|is-?selected)([\s_-]|$)/i.test(typeof b.className === "string" ? b.className : "");
     };
@@ -3333,7 +3340,7 @@
           const target = e.target;
           if (!target?.closest || AAF.isOwnUI?.(target)) return;
           const fields = discover();
-          const btn = target.closest("button");
+          const btn = target.closest('button, [role="radio"]');
           if (btn) {
             const f = fields.find((x) => x.kind === "toggle" && x.group.includes(btn));
             if (f) {
