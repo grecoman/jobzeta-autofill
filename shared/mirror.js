@@ -112,8 +112,43 @@
     }
     return lines.join("\n").slice(0, 600);
   }
+  // Which job, school or part of their form a question is about, for one whose own words don't say ("Address line 1", again and again).
+  const HEAD = 'h2, h3, h4, h5, h6, legend, [role="heading"]';
+  function headingOver(f) {
+    for (let el = f.c, i = 0; el && el !== document.body && i < 10; el = el.parentElement, i++) {
+      const own = el.matches("form") ? null : el.querySelector(HEAD);
+      const over = [...(el.parentElement?.querySelectorAll(HEAD) || [])].filter((h) => visible(h) && !h.contains(f.c) && h.compareDocumentPosition(f.c) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1) || own;
+      const t = over && visible(over) && over.compareDocumentPosition(f.c) & Node.DOCUMENT_POSITION_FOLLOWING ? text(over).replace(/\s*[*✱]\s*$/, "") : "";
+      if (t && t.length <= 100 && norm(t) !== f.nl) return t;
+    }
+    return "";
+  }
+  function partOf(A, f, fields) {
+    const kind = f.eduBlock ? "education" : f.workBlock ? "work" : f.history?.kind;
+    if (!kind) return headingOver(f);
+    const n = f.history?.n ?? (kind === "work" ? f.workIdx : f.eduIdx) ?? 0;
+    const same = (x) => (f.history ? x.history?.el === f.history.el : kind === "work" ? x.workBlock && (x.workIdx || 0) === n : x.eduBlock && (x.eduIdx || 0) === n);
+    const called = { work: /\b(company|employer)( name)?\b/, education: /\b(school|university|college|institution)( name)?\b/, reference: /\bname\b/ }[kind];
+    const named = fields.find((x) => same(x) && ["text", "dropdown"].includes(x.type) && called.test(x.nl) && !/\b(address|phone|website|city|state)\b/.test(x.nl) && A.isFilled(x));
+    const name = named ? String(A.currentValue?.(named) || "").trim().slice(0, 80) : "";
+    return `${{ work: "Job", education: "School", reference: "Reference" }[kind]} ${n + 1}${name ? `: ${name}` : ""}`;
+  }
+  function sayWhich(A, rows, fields) {
+    const alike = new Map();
+    for (const r of rows) { const k = norm(r.row.label); alike.set(k, [...(alike.get(k) || []), r]); }
+    for (const list of alike.values()) {
+      if (list.length < 2 && !list[0].f.history && !list[0].f.workBlock && !list[0].f.eduBlock) continue;
+      const parts = list.map(({ f }) => partOf(A, f, fields));
+      list.forEach(({ row }, i) => {
+        // Alike under one heading, or under none: at least which of them it is.
+        const shared = list.length > 1 && parts.filter((p) => p === parts[i]).length > 1;
+        const line = [parts[i] && `For: ${parts[i]}`, shared && `${i + 1} of ${list.length} on their form`].filter(Boolean).join(", ");
+        if (line) row.help = [line, row.help].filter(Boolean).join("\n").slice(0, 600);
+      });
+    }
+  }
   function read(A) {
-    const fields = fieldsNow(A), there = [], out = [];
+    const fields = fieldsNow(A), there = [], out = [], rows = [];
     for (const f of fields) {
       const mark = f.c.dataset.wdaf, label = String(f.label || "").replace(/\s*[*✱]\s*$/, "").trim();
       if (mark === "trap" || LEAVE.test(`${label} ${f.desc || ""}`) || /^hp_|honeypot/i.test(`${f.ctrl?.name || ""} ${f.ctrl?.id || ""}`) || !visible(f.c) || A.isDisabled?.(f)) continue;
@@ -138,7 +173,9 @@
       if (f.ctrl?.placeholder && f.type !== "dropdown" && !tagBox(f)) row.hint = String(f.ctrl.placeholder).slice(0, 80);
       if (f.ctrl?.maxLength > 0) row.max = f.ctrl.maxLength;
       out.push(row);
+      rows.push({ f, row });
     }
+    try { sayWhich(A, rows, fields); } catch (e) { dbg(`which part a question is about: ${e.message}`); }
     // Something required that isn't one of these questions (an unusual control, a missing file).
     for (const c of document.querySelectorAll(AAF.OPEN)) {
       if (fields.some((f) => f.type !== "file" && (f.c === c || f.c.contains(c) || c.contains(f.c)))) continue;
@@ -267,9 +304,15 @@
   // Their Submit or Next, pressed on Jobzeta: this form's own button, once. Then what the site made of it.
   async function press(A) {
     refused = "";
+    // A button that's off may be a moment behind the last answer.
+    for (let i = 0; i < 10 && sendButton(A, fieldsNow(A))?.off; i++) await delay(300);
     const fields = fieldsNow(A), send = sendButton(A, fields);
     if (!send) return { ok: false, show: true, error: "We couldn’t find their Submit button. Finish it on their page." };
-    if (send.off) return { ok: false, error: "Their form isn’t ready to send yet. Check the questions above." };
+    if (send.off) {
+      const open = fields.filter((f) => f.required && SHOWN.has(f.type) && visible(f.c) && !valuesOf(A, f).length).map((f) => f.label.slice(0, 90)).filter(Boolean);
+      dbg(`their button is off; required and blank: ${open.join(" | ") || "nothing we can see"}`);
+      return { ok: false, show: true, error: open.length ? `Still missing: ${open.slice(0, 3).join("; ")}.` : "Their form wants something more that we can’t see from here. Open their page to finish it. Your answers are already in." };
+    }
     if (captcha() === "box") return { ok: false, show: true, error: "Their site asks you to confirm you’re not a robot. Do that on their page, then submit there." };
     const wrong = () => fieldsNow(A).filter((f) => f.c.querySelector('[aria-invalid="true"]') || f.ctrl?.getAttribute?.("aria-invalid") === "true").length, wrongBefore = wrong();
     const before = fields.map((f) => f.nl).sort().join("|"), had = document.body.innerText, redBefore = new Set(redLines(document.body));

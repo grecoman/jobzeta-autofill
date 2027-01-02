@@ -34,13 +34,16 @@
   }
   const hasForm = () => !!formRoot();
 
+  // A custom question's asterisk is drawn by the stylesheet, so it isn't in the text.
+  const starred = (el) => !/[*✱]/.test(text(el)) && [el, ...el.querySelectorAll("*")].some((x) => /\*/.test(getComputedStyle(x, "::after").content));
+
   // Labels the shared reader can't find: a custom question's text in the block before its field wrapper (the
   // field itself has no label), and the phone number's country-code dropdown nested in the phone field.
   function fieldInfo(ctrl) {
     const field = ctrl.closest(FIELD);
     if (!field) return null;
     // A radio / checkbox's aria-labelledby names its option ("Yes - I consent to receiving text messages"), not the question.
-    const choice = ["radio", "checkbox"].includes((ctrl.type || "").toLowerCase());
+    const choice = ["radio", "checkbox"].includes((ctrl.type || "").toLowerCase()) || ctrl.getAttribute("role") === "radio";
     const named = !choice && (ctrl.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => document.getElementById(id)).find((el) => el && text(el));
     if (named) return null; // the shared reader takes it
     if (ctrl.closest('[data-testid$="-code"]')) return { label: "Phone country code" };
@@ -52,7 +55,7 @@
       while (prev && !text(prev)) prev = prev.previousElementSibling;
       if (prev) {
         const q = [...prev.querySelectorAll("p")].map(text).find(Boolean) || text(prev);
-        return q ? { label: q.slice(0, 600) } : null;
+        return q ? { label: q.slice(0, 600) + (starred(prev) ? " *" : "") } : null;
       }
       if (el.parentElement?.querySelectorAll(FIELD).length > 1) break;
     }
